@@ -673,6 +673,29 @@ div.errskip{display:none}
 .xa-done .s{font-size:11.5px;color:var(--sub);font-variant-numeric:tabular-nums}
 .xa-done .s b{color:var(--asset)}
 .xa-done>svg{width:18px;height:18px;stroke:var(--asset);fill:none;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
+/* ===== サイクル完了のお祝い(クラッカー+紙吹雪) ===== */
+#party{position:fixed;inset:0;z-index:9000;pointer-events:none;overflow:hidden;display:flex;align-items:center;justify-content:center}
+#party .ck{width:46vw;max-width:190px;height:auto;opacity:0;transform:scale(.35);animation:ckPop 1150ms cubic-bezier(.22,1,.36,1) forwards;filter:drop-shadow(0 6px 14px rgba(31,43,38,.18))}
+@keyframes ckPop{
+ 0%{opacity:0;transform:scale(.35) rotate(-14deg)}
+ 12%{opacity:1;transform:scale(1.05) rotate(-6deg)}
+ 22%{transform:scale(.97) rotate(-8deg)}
+ 34%{transform:scale(1.01) rotate(-6deg)}
+ 46%{transform:scale(1.32) rotate(0deg);opacity:1}
+ 62%{transform:scale(1.16) rotate(3deg);opacity:1}
+ 100%{opacity:0;transform:scale(1.62) rotate(8deg)}}
+#party .flash{position:absolute;left:50%;top:50%;width:18px;height:18px;margin:-9px 0 0 -9px;border-radius:50%;background:radial-gradient(circle,#fff 0%,#ffe9b8 40%,rgba(255,233,184,0) 68%);opacity:0;animation:ckFlash 760ms ease-out 300ms forwards}
+@keyframes ckFlash{0%{opacity:0;transform:scale(.4)}16%{opacity:.9;transform:scale(8)}100%{opacity:0;transform:scale(13)}}
+#party i.cf{position:absolute;left:50%;top:50%;width:7px;height:11px;border-radius:1.5px;background:var(--c);opacity:0;animation:cfFly var(--dur) cubic-bezier(.18,.62,.28,1) var(--dl) forwards;will-change:transform,opacity}
+#party i.cf.rd{border-radius:50%;width:8px;height:8px}
+#party i.cf.st{width:9px;height:5px;border-radius:1px}
+@keyframes cfFly{
+ 0%{opacity:0;transform:translate3d(0,0,0) rotate(0deg)}
+ 7%{opacity:1}
+ 40%{opacity:1;transform:translate3d(var(--tx),var(--ty),0) rotate(var(--r1))}
+ 72%{opacity:.95;transform:translate3d(calc(var(--tx) * 1.14),calc(var(--ty) * .1),0) rotate(var(--r2))}
+ 100%{opacity:0;transform:translate3d(calc(var(--tx) * 1.24),var(--fy),0) rotate(var(--r3))}}
+@media (prefers-reduced-motion:reduce){#party{display:none}}
 </style>
 </head>
 <body>
@@ -3870,6 +3893,58 @@ async function deleteSellOrder(orderId) {
   }, true);
 }
 /* --- 売り約定→完了 --- */
+/* ================= サイクル完了のお祝い ================= */
+function celebrate(){
+  try { if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return; } catch(e) {}
+  const old = document.getElementById('party'); if (old) old.remove();
+  const W = window.innerWidth || 360, H = window.innerHeight || 640;
+  const COLORS = ['#1e6e5c','#3a8a75','#5aa68f','#c8923a','#e3b45f','#e0743f','#f0d9a8','#1f2b26','#ffffff'];
+  const box = document.createElement('div');
+  box.id = 'party'; box.setAttribute('aria-hidden', 'true');
+  /* クラッカー(紙テープで縞になった円錐) */
+  const ck = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  ck.setAttribute('class', 'ck'); ck.setAttribute('viewBox', '0 0 120 120');
+  ck.innerHTML = `<defs>
+      <clipPath id="ckcp"><path d="M92 26 L50.4 99.2 A19 19 0 0 1 21.6 70.4 Z"/></clipPath>
+      <radialGradient id="ckgs" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#fff8e6"/><stop offset="1" stop-color="rgba(255,248,230,0)"/></radialGradient>
+    </defs>
+    <circle cx="40" cy="34" r="26" fill="url(#ckgs)" opacity=".9"/>
+    <g transform="rotate(-16 60 60)">
+      <g clip-path="url(#ckcp)">
+        <rect x="10" y="20" width="100" height="100" fill="#e3b45f"/>
+        <g fill="#c8923a"><rect x="-20" y="34" width="140" height="7" transform="rotate(45 40 40)"/><rect x="-20" y="62" width="140" height="7" transform="rotate(45 40 40)"/><rect x="-20" y="90" width="140" height="7" transform="rotate(45 40 40)"/></g>
+        <path d="M92 26 L89 48 L74 40 Z" fill="#1f2b26" opacity=".12"/>
+      </g>
+      <path d="M92 26 L50.4 99.2 A19 19 0 0 1 21.6 70.4 Z" fill="none" stroke="#8f6428" stroke-width="2.2" stroke-linejoin="round" opacity=".55"/>
+      <path d="M50.4 98.4 A19 19 0 0 1 21.6 70.4" fill="#1f2b26" opacity=".08"/>
+    </g>
+    <g stroke="#1f2b26" stroke-width="2.4" stroke-linecap="round" opacity=".85">
+      <path d="M100 18 l7-6"/><path d="M108 30 l8-2"/><path d="M96 10 l3-8"/><path d="M114 24 l6-7"/>
+    </g>
+    <circle cx="101" cy="14" r="3" fill="#c8923a"/><circle cx="112" cy="35" r="2.6" fill="#1e6e5c"/>`;
+  box.appendChild(ck);
+  const fl = document.createElement('div'); fl.className = 'flash'; box.appendChild(fl);
+  /* 紙吹雪:上方向へ弾けてから落下 */
+  const N = 56;
+  for (let i = 0; i < N; i++) {
+    const el = document.createElement('i');
+    el.className = 'cf' + (Math.random() < .18 ? ' rd' : Math.random() < .3 ? ' st' : '');
+    const ang = (-Math.PI * (0.02 + Math.random() * 0.96)) + (Math.random() - .5) * .12; // 上方向の扇
+    const dist = 70 + Math.random() * (Math.min(W, H) * 0.62);
+    const tx = Math.cos(ang) * dist * 1.12;
+    const ty = Math.sin(ang) * dist;
+    const c = COLORS[i % COLORS.length];
+    const dl = 240 + Math.round(Math.random() * 180);
+    const dur = 1250 + Math.round(Math.random() * 900);
+    el.style.cssText = `--c:${c};--tx:${tx.toFixed(0)}px;--ty:${ty.toFixed(0)}px;--fy:${(H * 0.52 + Math.random() * H * 0.28).toFixed(0)}px;`
+      + `--r1:${Math.round(Math.random() * 520 - 260)}deg;--r2:${Math.round(Math.random() * 900 - 450)}deg;--r3:${Math.round(Math.random() * 1200 - 600)}deg;`
+      + `--dl:${dl}ms;--dur:${dur}ms;`;
+    box.appendChild(el);
+  }
+  document.body.appendChild(box);
+  setTimeout(() => { const b = document.getElementById('party'); if (b) b.remove(); }, 3200);
+}
+
 async function completeSell(orderId) {
   const a = activeAsset();
   const so = S.sellOrders.find(x => x.id === orderId);
@@ -3901,6 +3976,7 @@ async function completeSell(orderId) {
   toast(legacy
     ? `サイクル完了(旧方式:全量売却 ${fmtQty(sellQty, a.qtyDecimals)} ${esc(a.code)})`
     : `サイクル完了! 回収 ${fmtYen(amountJPY)} / 積立 +${fmtQty(so.keepQty, a.qtyDecimals)} ${esc(a.code)}`);
+  celebrate();
   renderAsset();
 }
 /* ================= 完了した取引(別画面) — 2026-11 UI改善版 ================= */
