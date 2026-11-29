@@ -227,6 +227,7 @@ body.modal-open{overflow:hidden}
 .bigact.sub svg{stroke:var(--asset)}
 /* two-column form row */
 .frow2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.frow2.solo{grid-template-columns:1fr}
 .frow2>div{min-width:0}
 /* TSV preview */
 .tsvrow{padding:9px 2px;border-bottom:1px solid var(--line2);font-size:12.5px}
@@ -1815,14 +1816,16 @@ function ledgerEntryHtml() {
     <input type="hidden" id="tx-type" value="expense">
     <div class="frow2">
       <div><label>日付 <span class="req">*必須</span></label>
-      <input type="date" id="tx-date" value="${todayStr()}">
-      <label style="margin-top:6px">時刻 <span class="hint" style="display:inline">(任意)</span></label>
+      <input type="date" id="tx-date" value="${todayStr()}"></div>
+      <div><label>時刻 <span class="hint" style="display:inline">(任意)</span></label>
       <input type="time" id="tx-time"></div>
+    </div>
+    <div class="frow2" id="tx-amountrow">
       <div id="tx-paywrap"><label>支払方法</label>
       <select id="tx-pay" style="min-height:46px">${PAY_METHODS.map(m => `<option>${m}</option>`).join('')}</select></div>
+      <div><label>金額 <span class="req">*必須</span></label>
+      <input type="number" id="tx-amount" class="num" inputmode="numeric" min="0" step="1" placeholder="例) 1200" style="font-size:19px;font-weight:700"></div>
     </div>
-    <label>金額 <span class="req">*必須</span></label>
-    <input type="number" id="tx-amount" class="num" inputmode="numeric" min="0" step="1" placeholder="例) 1200" style="font-size:19px;font-weight:700">
     <label>カテゴリ</label>
     <select id="tx-category" onchange="updateCatSuggest()">${catOptions('expense')}</select>
     <div id="cat-suggest"></div>
@@ -1884,6 +1887,8 @@ function setTxType(t) {
   document.getElementById('seg-exp').classList.toggle('on', t === 'expense');
   document.getElementById('seg-inc').classList.toggle('on', t === 'income');
   document.getElementById('tx-paywrap').style.display = t === 'expense' ? '' : 'none';
+  const ar = document.getElementById('tx-amountrow');
+  if (ar) ar.classList.toggle('solo', t !== 'expense');
   document.getElementById('tx-shopwrap').style.display = t === 'expense' ? '' : 'none';
   document.getElementById('ocr-btn').style.display = t === 'expense' ? '' : 'none';
   document.querySelector('#tx-category').innerHTML = catOptions(t);
