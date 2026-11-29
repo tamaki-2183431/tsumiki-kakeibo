@@ -740,6 +740,8 @@ div.errskip{display:none}
 .hm-qty{font-size:30px;font-weight:800;letter-spacing:-.03em;font-variant-numeric:tabular-nums;line-height:1.1}
 .hm-qty small{font-size:14px;font-weight:700;margin-left:2px}
 .hm-yen{font-size:15px;font-weight:800;color:var(--sub);font-variant-numeric:tabular-nums}
+.xa-chart>summary .xa-hb{display:flex;align-items:center;flex:none}
+.xa-chart>summary .xa-hb .hbtn{flex:none}
 </style>
 </head>
 <body>
@@ -3374,9 +3376,10 @@ function renderAsset() {
       </div>
     </div>
     <details class="xa-chart">
-      <summary><span>日足チャート <span onclick="event.stopPropagation()">${hbtn('qa-price')}</span>${buys.length ? '<em>点線=買い注文</em>' : ''}</span>
+      <summary><span>日足チャート${buys.length ? '<em>点線=買い注文</em>' : ''}</span>
         <span class="xa-ts">${pc.ts ? fmtDateTime(pc.ts).slice(5) + ' 更新' : ''}</span>
         <button class="xa-ref" onclick="event.preventDefault();fetchPriceOnce()" aria-label="価格を更新">${XA_REFRESH}</button>
+        <span class="xa-hb" onclick="event.stopPropagation()">${hbtn('qa-price')}</span>
         ${XA_CHEV}</summary>
       <div class="xa-chart-body" id="xrp-chart">${c ? (c.candles.length ? chartSvg(a, c.candles) : '<div class="hint">日足を取得できませんでした</div>') : '<div class="hint">日足を読み込み中…</div>'}</div>
     </details>
