@@ -742,6 +742,10 @@ div.errskip{display:none}
 .hm-yen{font-size:15px;font-weight:800;color:var(--sub);font-variant-numeric:tabular-nums}
 .xa-chart>summary .xa-hb{display:flex;align-items:center;flex:none}
 .xa-chart>summary .xa-hb .hbtn{flex:none}
+.qalinks{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:10px;padding-top:9px;border-top:1px dashed var(--line2)}
+.qalinks .qalt{font-size:10.5px;font-weight:700;color:var(--faint)}
+.qabtn{font-size:11px;font-weight:700;color:#1e6e5c;background:var(--surface2);border:1px solid var(--line2);border-radius:999px;padding:5px 11px;line-height:1.3}
+.qabtn:active{background:#e3efe9}
 </style>
 </head>
 <body>
@@ -1519,7 +1523,7 @@ function renderHelp() {
     </div>
   </div>
 
-  <div class="card">
+  <div class="card" id="h-flow">
     <h2>基本の流れ</h2>
     <div class="steps">
       <div class="st"><div><div class="b">支出・収入を登録する</div><div class="d">ホームの大きいボタンから。レシート撮影・TSV貼り付け・手入力のどれでも。</div></div></div>
@@ -1529,7 +1533,7 @@ function renderHelp() {
     </div>
   </div>
 
-  <div class="card">
+  <div class="card" id="h-receipt">
     <h2>レシートで登録(一番よく使う操作)</h2>
     <div class="steps">
       <div class="st"><div><div class="b">ホームの「レシートを撮影して登録」をタップ</div><div class="d">初回のみ、OCRエンジンのダウンロード同意を聞きます。レシート画像が外部に送信されることはありません。</div></div></div>
@@ -1539,7 +1543,7 @@ function renderHelp() {
     <div class="notebox">読み取り精度が物足りないときは、次の「TSV貼り付け」が確実です。</div>
   </div>
 
-  <div class="card">
+  <div class="card" id="h-tsv">
     <h2>TSVを貼り付けて登録(AIとの連携)</h2>
     <div class="steps">
       <div class="st"><div><div class="b">① 他のAIでレシートを読み取る</div><div class="d">例: GeminiのGemにレシート画像を見せて「日付・カテゴリ・店舗名・金額・支払方法・備考」の順のTSVで出力してもらいます。</div></div></div>
@@ -1552,7 +1556,7 @@ function renderHelp() {
     <button class="btn sub block mt" onclick="openPromptModal()">Gemini用プロンプトの例を見る(コピー可)</button>
   </div>
 
-  ${am ? `<div class="card">
+  ${am ? `<div class="card" id="h-asset">
     <h2>つみたて・購入・売却(資産タブ)</h2>
     <div class="steps">
       <div class="st"><div><div class="b">価格は自動更新</div><div class="d">約1分ごとに公開APIから取得します。主な取得元はGMOコインの公開APIで、取れない環境ではbitbankの公開APIに自動で切り替わります(表示価格に手数料等は含まれません)。</div></div></div>
@@ -1564,7 +1568,7 @@ function renderHelp() {
     <div class="notebox">自動売買・自動約定判定は行いません。取引所での操作と、約定後の履歴登録は手動です。</div>
   </div>` : ''}
 
-  <div class="card">
+  <div class="card" id="h-trouble">
     <h2>困ったときは(設定タブ)</h2>
     <div class="steps">
       <div class="st"><div><div class="b">データを守りたい</div><div class="d">設定 → 「JSONでバックアップ」。復元は上書き前に必ず確認画面が出ます。</div></div></div>
@@ -1667,6 +1671,75 @@ function renderHelp() {
 
     </div>
   </div>`;
+  decorateHelp();
+}
+const QA_LINKS = {
+  'qa-home': [{l:'ホームの各カード', t:'home'}],
+  'qa-gauge': [{l:'つみ立てゲージ', t:'home', c:'つみ立てゲージ'}],
+  'qa-card': [{l:'資産の状況カード', t:'home', c:'資産の状況'}],
+  'qa-entry': [{l:'収入・支出を記録', t:'ledger', c:'収入・支出を記録', subs:[['ledgerTab','entry']]}],
+  'qa-history': [{l:'履歴一覧', t:'history'}, {l:'今月の記録カード', t:'ledger', c:'今月の記録', subs:[['ledgerTab','entry']]}],
+  'qa-summary-tabs': [{l:'集計タブ', t:'ledger', c:'カテゴリ別支出', subs:[['ledgerTab','summary']]}],
+  'qa-analysis': [{l:'支出の分析', t:'ledger', c:'支出の分析', subs:[['ledgerTab','summary']]}],
+  'qa-budget': [{l:'支出の分析(カテゴリ予算)', t:'ledger', c:'支出の分析', subs:[['ledgerTab','summary']]}],
+  'qa-fixed': [{l:'固定費', t:'ledger', c:'固定費', subs:[['ledgerTab','fixed']]}],
+  'qa-pay': [{l:'支払方法', t:'ledger', c:'支払方法', subs:[['ledgerTab','cats']]}],
+  'qa-cat-manage': [{l:'カテゴリ', t:'ledger', c:'支出カテゴリ', subs:[['ledgerTab','cats']]}],
+  'qa-cat-rename': [{l:'カテゴリ', t:'ledger', c:'支出カテゴリ', subs:[['ledgerTab','cats']]}],
+  'qa-dict-miss': [{l:'カテゴリ', t:'ledger', c:'支出カテゴリ', subs:[['ledgerTab','cats']]}],
+  'qa-shoplist': [{l:'店舗', t:'ledger', c:'店舗', subs:[['ledgerTab','shops']]}],
+  'qa-shopinfo': [{l:'店舗', t:'ledger', c:'店舗', subs:[['ledgerTab','shops']]}],
+  'qa-shopmaster': [{l:'店舗マスタ', t:'ledger', c:'店舗マスタ', subs:[['ledgerTab','shops']]}],
+  'qa-tsv': [{l:'TSVを貼り付けて登録(AIとの連携)', j:'h-tsv'}],
+  'qa-tsv-cat': [{l:'TSVを貼り付けて登録(AIとの連携)', j:'h-tsv'}],
+  'qa-fuzzy-off': [{l:'TSVを貼り付けて登録(AIとの連携)', j:'h-tsv'}],
+  'qa-gem-sync': [{l:'TSVを貼り付けて登録(AIとの連携)', j:'h-tsv'}],
+  'qa-receipt': [{l:'レシートで登録', j:'h-receipt'}],
+  'qa-receipt-scan': [{l:'レシートで登録', j:'h-receipt'}],
+  'qa-midmonth': [{l:'収入・支出を記録', t:'ledger', c:'収入・支出を記録', subs:[['ledgerTab','entry']]}],
+  'qa-unbought': [{l:'表示モード', t:'settings', c:'表示モード'}],
+  'qa-mode': [{l:'表示モード', t:'settings', c:'表示モード'}],
+  'qa-currency': [{l:'通貨マスタ', t:'settings', c:'通貨マスタ'}],
+  'qa-assets-view': [{l:'いまのサイクル', t:'asset', c:'いまのサイクル'}, {l:'つみたての説明', j:'h-asset'}],
+  'qa-price': [{l:'いまのサイクル', t:'asset', c:'いまのサイクル'}],
+  'qa-auto-order': [{l:'つみたて・購入・売却', j:'h-asset'}],
+  'qa-save': [{l:'バックアップ・復元', t:'settings', c:'バックアップ・復元'}],
+  'qa-migrate': [{l:'バックアップ・復元', t:'settings', c:'バックアップ・復元'}],
+  'qa-reset': [{l:'データ初期化', t:'settings', c:'データ初期化'}],
+  'qa-about': [{l:'このアプリについて', t:'settings', c:'このアプリについて'}],
+  'qa-ui': [{l:'基本の流れ', j:'h-flow'}],
+  'qa-log': [{l:'基本の流れ', j:'h-flow'}],
+  'qa-data': [{l:'困ったときは', j:'h-trouble'}]
+};
+function qaGoCard(tab, card, subs) {
+  go(tab);
+  setTimeout(() => {
+    const find = () => Array.from(document.querySelectorAll('#scr-' + tab + ' .card'))
+      .find(c => { const h = c.querySelector('h2'); return h && (!card || h.textContent.trim().startsWith(card)); });
+    let el = find();
+    if (!el && subs) {
+      for (const pair of subs) {
+        try { S[pair[0]] = pair[1]; renderTab(tab); } catch (e) {}
+        el = find(); if (el) break;
+      }
+    }
+    if (!el) { const sc = document.getElementById('scr-' + tab); if (sc) sc.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+    el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 900);
+  }, 140);
+}
+function decorateHelp() {
+  Array.from(document.querySelectorAll('#scr-help details[id^="qa-"]')).forEach(d => {
+    const arr = QA_LINKS[d.id];
+    if (!arr || d.querySelector('.qalinks')) return;
+    const body = d.querySelector('div.a');
+    if (!body) return;
+    const btns = arr.map(o => {
+      const call = o.j ? `qaJump('${o.j}')` : `qaGoCard('${o.t}',${o.c ? `'${o.c}'` : 'null'}${o.subs ? `,${JSON.stringify(o.subs).replace(/"/g, '&quot;')}` : ''})`;
+      return `<button class="qabtn" onclick="${call}">${o.l}</button>`;
+    }).join('');
+    body.insertAdjacentHTML('beforeend', `<div class="qalinks"><span class="qalt">関連</span>${btns}</div>`);
+  });
 }
 function qaJump(id) {
   const el = document.getElementById(id);
