@@ -1447,7 +1447,8 @@ function gemPrompt() {
 
 1. 抽出項目
 画像から以下の情報を正確に抽出してください。
-日付(YYYY-MM-DD形式) / カテゴリ / 店舗名 / 金額(税込) / 支払方法 / 商品名 / 備考 / 店舗住所 / 店舗電話番号
+日付(YYYY-MM-DD形式) / 時刻(HH:MM・24時間表記) / カテゴリ / 店舗名 / 金額(税込) / 支払方法 / 商品名 / 備考 / 店舗住所 / 店舗電話番号
+・時刻: レシートに印字された取引時刻(例: 12:34)。「12時34分」のような表記は24時間表記のHH:MMに直す。印字が無ければ空欄。
 ・商品名: レシートの明細行から代表的な商品名を1つ(例: 牛乳 1L)。複数あれば「牛乳 1L ほか2点」のようにまとめる。
 ・店舗住所: レシート上部の店舗情報から都道府県・市区町村・番地まで(建物名は任意)。
 ・店舗電話番号: 「TEL」「電話」表記の番号をハイフン付きで。
@@ -1475,10 +1476,10 @@ ${ex.join('\n')}
 
 4. 出力形式
 レシート1枚ごとに、次の2つを出力してください。
-(1) 確認用の表: 列の順番は「日付 | カテゴリ | 店舗名 | 金額(税込) | 支払方法 | 商品名 | 備考 | 店舗住所 | 店舗電話番号」固定。
-(2) 貼り付け用データ: 1行1件、タブ区切りで「日付 → カテゴリ → 店舗名 → 金額 → 支払方法 → 商品名 → 備考 → 店舗住所 → 店舗電話番号」の順にし、コードブロック内に「データ行のみ」を出力。見出しや説明文は含めない。
-金額は半角数字(例: 1280 または 1,280)。日付は必ずYYYY-MM-DD形式。
-見出し行(日付/カテゴリ/…)を付けても構いません(アプリは列名でも解釈します)。空欄の項目でもタブは省略せず、9列を必ず維持してください(列がずれるとアプリ側で取り込みエラーになります)。
+(1) 確認用の表: 列の順番は「日付 | 時刻 | カテゴリ | 店舗名 | 金額(税込) | 支払方法 | 商品名 | 備考 | 店舗住所 | 店舗電話番号」固定。
+(2) 貼り付け用データ: 1行1件、タブ区切りで「日付 → カテゴリ → 店舗名 → 金額 → 支払方法 → 商品名 → 備考 → 店舗住所 → 店舗電話番号 → 時刻」の順にし、コードブロック内に「データ行のみ」を出力。見出しや説明文は含めない。
+金額は半角数字(例: 1280 または 1,280)。日付は必ずYYYY-MM-DD形式。時刻は24時間表記のHH:MM(例: 09:05)。時刻が読めない場合は空欄のままでよい。
+見出し行(日付/時刻/カテゴリ/…)を付けても構いません(アプリは列名でも解釈します)。空欄の項目でもタブは省略せず、10列を必ず維持してください(列がずれるとアプリ側で取り込みエラーになります)。
 
 最重要ルール
 「カテゴリ」の自由生成は禁止です。必ず上記のリストから選び、存在しない項目名を新しく作ることは、いかなる場合も禁止です。`;
@@ -1741,7 +1742,9 @@ function ledgerEntryHtml() {
     <input type="hidden" id="tx-type" value="expense">
     <div class="frow2">
       <div><label>日付 <span class="req">*必須</span></label>
-      <input type="date" id="tx-date" value="${todayStr()}"></div>
+      <input type="date" id="tx-date" value="${todayStr()}">
+      <label style="margin-top:6px">時刻 <span class="hint" style="display:inline">(任意)</span></label>
+      <input type="time" id="tx-time"></div>
       <div id="tx-paywrap"><label>支払方法</label>
       <select id="tx-pay" style="min-height:46px">${PAY_METHODS.map(m => `<option>${m}</option>`).join('')}</select></div>
     </div>
@@ -1798,7 +1801,7 @@ function recentTxHtml(list) {
     return `<div class="lrow tap" onclick="openTxDetail('${t.id}')">
       <div class="ico ${isExp ? 'exp' : 'inc'}">${isExp ? '支' : '収'}</div>
       <div class="mid"><div class="t">${esc(catName(t.categoryId))}${t.shop ? '・' + esc(t.shop) : ''}${t.fixedCostId ? ' <span class="pill fb">固定費</span>' : ''}</div>
-      <div class="d">${esc(t.date)}${t.item ? ' ・ ' + esc(t.item) : ''}${t.paymentMethod ? '・' + esc(t.paymentMethod) : ''}${t.memo ? ' ・ ' + esc(t.memo) : ''}${t.shopAddr ? ' ・ ' + esc(t.shopAddr.length > 16 ? t.shopAddr.slice(0, 16) + '…' : t.shopAddr) + mapBtn(t.shopAddr) : ''}</div></div>
+      <div class="d">${esc(t.date)}${t.time ? ' ' + esc(t.time) : ''}${t.item ? ' ・ ' + esc(t.item) : ''}${t.paymentMethod ? '・' + esc(t.paymentMethod) : ''}${t.memo ? ' ・ ' + esc(t.memo) : ''}${t.shopAddr ? ' ・ ' + esc(t.shopAddr.length > 16 ? t.shopAddr.slice(0, 16) + '…' : t.shopAddr) + mapBtn(t.shopAddr) : ''}</div></div>
       <div class="amt ${isExp ? 'spend' : 'income'}">${isExp ? '' : '+'}${fmtYen(t.amount)}</div>
     </div>`;
   }).join('');
@@ -1819,7 +1822,7 @@ async function saveTx(ocrFill = null) {
   const categoryId = document.getElementById('tx-category').value;
   if (!date || !amount || amount <= 0) { toast('日付と金額を入力してください'); return; }
   const tx = {
-    id: uid(), type, date, amount, categoryId,
+    id: uid(), type, date, time: (document.getElementById('tx-time') || {}).value || '', amount, categoryId,
     paymentMethod: type === 'expense' ? document.getElementById('tx-pay').value : '',
     shop: type === 'expense' ? document.getElementById('tx-shop').value.trim() : '',
     item: type === 'expense' ? ((document.getElementById('tx-item') || {}).value || '').trim() : '',
@@ -1850,6 +1853,7 @@ function editTx(id) {
   const isExp = t.type === 'expense';
   openModal(`<h2>記録を編集</h2>
     <label>日付</label><input type="date" id="m-date" value="${t.date}">
+    <label>時刻 <span class="hint" style="display:inline">(任意)</span></label><input type="time" id="m-time" value="${esc(t.time || '')}">
     <label>金額</label><input type="number" id="m-amount" min="0" step="1" value="${t.amount}">
     <label>カテゴリ</label><select id="m-category">${catOptions(t.type, t.categoryId)}</select>
     ${isExp ? `<label>支払方法</label><select id="m-pay">${PAY_METHODS.map(m => `<option ${m === t.paymentMethod ? 'selected' : ''}>${m}</option>`).join('')}</select>
@@ -1866,6 +1870,7 @@ async function applyTx(id) {
   const t = S.txs.find(x => x.id === id);
   const oldAmount = t.amount;
   t.date = document.getElementById('m-date').value;
+  t.time = ((document.getElementById('m-time') || {}).value || '');
   t.amount = Math.round(Number(document.getElementById('m-amount').value)) || 0;
   t.categoryId = document.getElementById('m-category').value;
   if (t.type === 'expense') {
@@ -1916,8 +1921,8 @@ function confirmDeleteTx(id) {
 /* --- TSV貼り付け登録(他のAIでの読み取り結果を反映) --- */
 function openTsvModal() {
   openModal(`<h2>TSVデータを貼り付けて登録 ${hbtn('qa-tsv')}</h2>
-  <div class="hint">1行 = 1件の支出。タブ区切りで<b>日付 → カテゴリ → 店舗名 → 金額 → 支払方法 → 商品名 → 備考 → 店舗住所 → 店舗電話番号</b>の順に貼り付けてください。<br>カテゴリ名は表記ゆれを自動で吸収します(例: 食料品→食費、スーパー→食費、外食費→外食)。どれにも寄せられない場合のみ「その他」系に分類します。</div>
-  <textarea id="tsv-in" rows="7" spellcheck="false" style="margin-top:10px;font-family:ui-monospace,Menlo,monospace;font-size:16px" placeholder="日付	カテゴリ	店舗名	金額	支払方法	商品名	備考	店舗住所	店舗電話番号&#10;2026-11-15	食料品	スーパー	1,280	デビットカード	牛乳 1L	食材	東京都渋谷区1-2-3	03-1234-5678"></textarea>
+  <div class="hint">1行 = 1件の支出。タブ区切りで<b>日付 → カテゴリ → 店舗名 → 金額 → 支払方法 → 商品名 → 備考 → 店舗住所 → 店舗電話番号</b>の順に貼り付けてください。日付は<b>「2026-11-15 12:34」</b>のように時刻を続けても取り込めます(末尾に時刻の列を足しても可)。<br>カテゴリ名は表記ゆれを自動で吸収します(例: 食料品→食費、スーパー→食費、外食費→外食)。どれにも寄せられない場合のみ「その他」系に分類します。</div>
+  <textarea id="tsv-in" rows="7" spellcheck="false" style="margin-top:10px;font-family:ui-monospace,Menlo,monospace;font-size:16px" placeholder="日付	カテゴリ	店舗名	金額	支払方法	商品名	備考	店舗住所	店舗電話番号	時刻&#10;2026-11-15	食料品	スーパー	1,280	デビットカード	牛乳 1L	食材	東京都渋谷区1-2-3	03-1234-5678	12:34"></textarea>
   <div id="tsv-note" class="hint" style="margin-bottom:6px"></div>
   <div id="tsv-preview"></div>
   <div class="row mt" id="tsv-actions"><button class="btn sub" onclick="closeModal()">キャンセル</button>
@@ -1933,6 +1938,15 @@ function openTsvModal() {
       }).catch(() => {});
     }
   } catch (err) {}
+}
+function normTimeStr(s) {
+  const t = String(s || '').normalize('NFKC');
+  let m = t.match(/(\d{1,2})\s*[:：]\s*(\d{2})/);
+  if (!m) m = t.match(/(\d{1,2})\s*時\s*(\d{1,2})?\s*分?/);
+  if (!m) return '';
+  const h = Number(m[1]), mi = Number(m[2] || 0);
+  if (!(h >= 0 && h <= 23) || !(mi >= 0 && mi <= 59)) return '';
+  return String(h).padStart(2, '0') + ':' + String(mi).padStart(2, '0');
 }
 function normDateStr(s) {
   const m = String(s).trim().match(/(\d{4})[./\-年]\s*(\d{1,2})[./\-月]\s*(\d{1,2})/);
@@ -2094,6 +2108,7 @@ function tsvHeaderMap(cells) {
   cells.forEach((cell, i) => {
     const v = String(cell || '').normalize('NFKC').toLowerCase().replace(/[\s\u3000()（）*＊:：]/g, '');
     if (!v) return;
+    if (map.time === undefined && /^(時刻|時間|購入時刻|time)$/.test(v)) { map.time = i; return; }
     for (const [re, field] of TSV_COLMAP) {
       if (map[field] === undefined && re.test(v)) { map[field] = i; return; }
     }
@@ -2102,7 +2117,7 @@ function tsvHeaderMap(cells) {
 }
 function parseTsvLines(raw) {
   const other = S.categories.find(c => c.type === 'expense' && /その他/.test(c.name)) || S.categories.find(c => c.type === 'expense');
-  const POS = { date: 0, cat: 1, shop: 2, amount: 3, pay: 4, item: 5, memo: 6, addr: 7, tel: 8 };
+  const POS = { date: 0, cat: 1, shop: 2, amount: 3, pay: 4, item: 5, memo: 6, addr: 7, tel: 8, time: 9 };
   tsvItemFilled = 0;
   const lines = String(raw).split(/\r?\n/).map(l => l.trim()).filter(Boolean);
   tsvHeaderUsed = false; tsvMasterFilled = 0;
@@ -2116,6 +2131,7 @@ function parseTsvLines(raw) {
     const cols = (line.includes('\t') ? line.split('\t') : line.split(/\s{2,}/)).map(c => (c || '').trim());
     const pick = f => { const idx = map ? map[f] : POS[f]; return idx === undefined ? '' : (cols[idx] || ''); };
     const date = normDateStr(pick('date'));
+    const time = normTimeStr(pick('time')) || normTimeStr(pick('date'));
     const cat = pick('cat');
     const shop = pick('shop');
     const amount = Math.round(Number(String(pick('amount')).replace(/[^\d.]/g, '')));
@@ -2155,7 +2171,7 @@ function parseTsvLines(raw) {
       if (fromMaster) tsvMasterFilled++;
     }
     if (fromItem) tsvItemFilled++;
-    return { date, categoryId: c.id, catLabel: c.name, fallback: fromItem ? false : fallback, fromItem, rawCat: (cat || ''), match: hit.match, score: hit.score,
+    return { date, time, categoryId: c.id, catLabel: c.name, fallback: fromItem ? false : fallback, fromItem, rawCat: (cat || ''), match: hit.match, score: hit.score,
       shop: (shop || '').slice(0, 40), item: item.slice(0, 60), amount, pay: pm || '現金',
       memo: memo.slice(0, 120), shopAddr: shopAddr.slice(0, 120), shopTel: shopTel.slice(0, 20), fromMaster };
   });
@@ -2180,6 +2196,7 @@ function tsvReflect() {
     go('ledger'); S.ledgerTab = 'entry'; renderLedger();
     setTxType('expense');
     document.getElementById('tx-date').value = r.date;
+    if (document.getElementById('tx-time')) document.getElementById('tx-time').value = r.time || '';
     document.getElementById('tx-amount').value = r.amount;
     document.getElementById('tx-category').value = r.categoryId;
     document.getElementById('tx-pay').value = r.pay;
@@ -2201,7 +2218,7 @@ function tsvReflect() {
   <div class="okbox mt">${ok.length - dupOk.length}件の支出を読み取りました。${dupOk.length ? `<br><b>${dupOk.length}件は既存の記録と重複</b>するため除外しています。` : ''}</div>
   <div style="margin-top:6px">${ok.map(r => `
     <div class="tsvrow${r.fallback ? ' fx' : ''}">
-      <div style="flex:1;min-width:0"><div class="t">${esc(r.date)} ・ ${esc(r.shop || '(店舗名なし)')} ${r.dup ? '<span class="pill">重複</span>' : ''}</div>
+      <div style="flex:1;min-width:0"><div class="t">${esc(r.date)}${r.time ? ' ' + esc(r.time) : ''} ・ ${esc(r.shop || '(店舗名なし)')} ${r.dup ? '<span class="pill">重複</span>' : ''}</div>
       <div class="d">${r.match === 'fuzzy' ? esc(r.rawCat) + ' → <b>' + esc(r.catLabel) + '</b> <span class="pill">表記ゆれ</span>' : esc(r.catLabel)}${r.fallback ? '(未一致 → ' + esc(r.catLabel) + ' に分類)' : ''}${r.item ? ' ・ ' + esc(r.item) : ''}${r.fromItem ? ' <span class="pill">商品名から推定</span>' : ''} ・ ${esc(r.pay)}${r.memo ? ' ・ ' + esc(r.memo) : ''}${r.shopAddr ? ' ・ ' + esc(r.shopAddr) : ''}${r.shopTel ? ' ・ ☎' + esc(r.shopTel) : ''}</div></div>
       <div class="amt">${fmtYen(r.amount)}</div>
     </div>`).join('')}
@@ -2215,7 +2232,7 @@ async function tsvSaveAll(includeDup) {
   const a = activeAsset();
   for (const r of rows) {
     const tx = {
-      id: uid(), type: 'expense', date: r.date, amount: r.amount, categoryId: r.categoryId,
+      id: uid(), type: 'expense', date: r.date, time: r.time || '', amount: r.amount, categoryId: r.categoryId,
       paymentMethod: r.pay, shop: r.shop, item: r.item, shopAddr: r.shopAddr, shopTel: r.shopTel, memo: r.memo, createdAt: nowLocalTs(), updatedAt: nowLocalTs()
     };
     await idbPut('txs', tx);
@@ -3069,11 +3086,11 @@ function histFilteredList() {
   if (rg) list = list.filter(t => t.date >= rg[0] && t.date <= rg[1]);
   if (histF.cat) list = list.filter(t => t.categoryId === histF.cat);
   if (histF.pay) list = list.filter(t => (t.paymentMethod || '') === histF.pay);
-  if (qs.length) list = list.filter(t => queryHit([t.shop, t.item, t.memo, t.shopAddr, t.shopTel, catName(t.categoryId), t.paymentMethod, t.date,
+  if (qs.length) list = list.filter(t => queryHit([t.shop, t.item, t.memo, t.shopAddr, t.shopTel, catName(t.categoryId), t.paymentMethod, t.date, t.time || '',
       t.type === 'expense' ? '支出' : '収入', String(t.amount)].join(' '), qs));
   if (histF.sort === 'high') list.sort((a, b) => b.amount - a.amount);
   else if (histF.sort === 'low') list.sort((a, b) => a.amount - b.amount);
-  else list.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+  else list.sort((a, b) => (b.date + ' ' + (b.time || '')).localeCompare(a.date + ' ' + (a.time || '')));
   return list;
 }
 function histTxHtml() {
@@ -3112,13 +3129,13 @@ function histCsvText() {
   const list = histFilteredList();
   if (!list.length) return '';
   const pr = priv();
-  const head = ['日付', '種別', 'カテゴリ'];
+  const head = ['日付', '時刻', '種別', 'カテゴリ'];
   if (pr.shop) head.push('店舗名');
   head.push('商品名', '金額', '支払方法', 'メモ');
   if (pr.addr) head.push('店舗住所');
   if (pr.tel) head.push('店舗電話番号');
   const rows = list.map(t => {
-    const r = [t.date, t.type === 'expense' ? '支出' : '収入', catName(t.categoryId)];
+    const r = [t.date, t.time || '', t.type === 'expense' ? '支出' : '収入', catName(t.categoryId)];
     if (pr.shop) r.push(t.shop || '');
     r.push(t.item || '', t.amount, t.paymentMethod || '', t.memo || '');
     if (pr.addr) r.push(t.shopAddr || '');
@@ -3156,14 +3173,15 @@ const AI_PROMPTS = {
   total: 'この家計データを分析してください。1) 支出の構成比が大きいカテゴリ上位3つとその金額・割合 2) 目立つ支出や偏り 3) 改善余地の大きい点を3つ、根拠の数字とあわせて。推測は断定せず「可能性」として書いてください。最後に表形式で要点をまとめてください。',
   saving: 'この家計データから節約の余地を探してください。1) 削減しやすい支出(コンビニ・外食・重複購入・少額の積み重ねなど)を具体的に 2) それぞれ月あたりの削減見込み額 3) 実行しやすい順に3つ提案。金額は円で、根拠となる行を示してください。',
   budget: 'この家計データをもとに、来月のカテゴリ別予算案を作ってください。今月の実績を基準に、無理のない範囲で各カテゴリの上限額を提案し、表(カテゴリ/今月実績/来月案/理由)にまとめてください。特別なイベント予定は考慮しなくて構いません。',
-  action: `この家計データから、私の消費行動のパターンを幅広く読み取ってください。日付(曜日)・店舗名・住所・カテゴリ・金額・支払方法を使い、次の順で分析してください。
-1) 曜日別の傾向: 曜日ごとの支出額・件数・平均単価を表にし、平日と休日の差、支出が膨らむ曜日とその理由の仮説。
-2) 場所別の傾向: 店舗名・住所から生活圏(自宅・職場・最寄り駅など)を推定し、どのエリアで何にいくら使っているかを表に。同じエリアでの重複した買い物。
-3) 動線の推測: 記録の並び順から買い物の回り方(例: 駅前で食料、帰りにコンビニ)を推測。
-4) 店舗・カテゴリの使い分け: スーパー/コンビニ/外食/ドラッグストアなどの役割分担と、単価・頻度の違い。
-5) 習慣化している行動と、単発の支出を分けて整理。
-6) 行動を変えると効果が大きい点を、削減見込み額つきで3つ。
-住所や店舗名が空の行は「不明」として扱い、推測は断定せず「可能性」と根拠(該当する行)を示してください。最後に、曜日×場所の支出を1枚の表にまとめてください。`
+  action: `この家計データから、私の消費行動のパターンを幅広く読み取ってください。日付(曜日)・時刻・店舗名・住所・カテゴリ・金額・支払方法を使い、次の順で分析してください。
+1) 曜日×時間帯: 曜日ごと、および時間帯(朝5-10時/昼10-15時/夕15-19時/夜19-24時)ごとの支出額・件数・平均単価を表にし、平日と休日の差、支出が膨らむ曜日・時間帯とその理由の仮説。
+2) 食事の判定: 時刻から昼食・夕食・間食を推定し、外食/中食/自炊の比率と単価の違い。
+3) 場所別の傾向: 店舗名・住所から生活圏(自宅・職場・最寄り駅など)を推定し、どのエリアで何にいくら使っているかを表に。同じエリアでの重複した買い物。
+4) 移動の順序: 同じ日の時刻の並びから買い物の回り方を時系列で再現(例: 12:10 駅前で昼食 → 18:30 スーパー → 20:00 コンビニ)。移動のまとめ買い・回り道の有無。
+5) 店舗・カテゴリの使い分け: スーパー/コンビニ/外食/ドラッグストアなどの役割分担と、時間帯・単価・頻度の違い。
+6) 習慣化している行動と、単発の支出を分けて整理。
+7) 行動を変えると効果が大きい点を、削減見込み額つきで3つ。
+時刻・住所・店舗名が空の行は「不明」として扱い、推測は断定せず「可能性」と根拠(該当する行)を示してください。最後に、曜日×時間帯の支出を1枚の表にまとめてください。`
 };
 function aiText(kind) {
   const list = histFilteredList();
@@ -3177,13 +3195,13 @@ function aiText(kind) {
   const dates = list.map(t => t.date).sort();
   const LIMIT = 120;
   const pr = priv();
-  const cols = ['日付', 'カテゴリ'];
+  const cols = ['日付', '時刻', 'カテゴリ'];
   if (pr.shop) cols.push('店舗');
   cols.push('商品', '金額', '支払');
   if (pr.addr) cols.push('住所');
   if (pr.tel) cols.push('電話');
   const rows = list.slice(0, LIMIT).map(t => {
-    const r = [t.date, catName(t.categoryId)];
+    const r = [t.date, t.time || '', catName(t.categoryId)];
     if (pr.shop) r.push(t.shop || '');
     r.push(t.item || '', t.amount, t.paymentMethod || '');
     if (pr.addr) r.push(t.shopAddr || '');
@@ -3261,10 +3279,11 @@ function openTxDetail(id) {
   if (!t) return;
   const isExp = t.type === 'expense';
   const wd = ['日', '月', '火', '水', '木', '金', '土'][new Date(t.date + 'T00:00:00').getDay()];
-  openModal(`<h2>${esc(t.date)}(${wd})の記録 <span class="tag">${isExp ? '支出' : '収入'}</span></h2>
+  openModal(`<h2>${esc(t.date)}(${wd})${t.time ? ' ' + esc(t.time) : ''}の記録 <span class="tag">${isExp ? '支出' : '収入'}</span></h2>
     <div style="display:flex;align-items:baseline;justify-content:flex-end;margin:4px 0 8px">
       <b style="font-size:26px;color:var(--${isExp ? 'spend' : 'income'})">${isExp ? '' : '+'}${fmtYen(t.amount)}</b>
     </div>
+    <div class="kv"><span>時刻</span><b>${esc(t.time || '—')}</b></div>
     <div class="kv"><span>カテゴリ</span><b>${esc(catName(t.categoryId))}</b></div>
     ${isExp ? `<div class="kv"><span>店舗名</span><b>${esc(t.shop || '—')}</b></div>
     <div class="kv"><span>商品名</span><b>${esc(t.item || '—')}</b></div>
