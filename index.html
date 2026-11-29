@@ -3155,7 +3155,15 @@ function histCsv() {
 const AI_PROMPTS = {
   total: 'この家計データを分析してください。1) 支出の構成比が大きいカテゴリ上位3つとその金額・割合 2) 目立つ支出や偏り 3) 改善余地の大きい点を3つ、根拠の数字とあわせて。推測は断定せず「可能性」として書いてください。最後に表形式で要点をまとめてください。',
   saving: 'この家計データから節約の余地を探してください。1) 削減しやすい支出(コンビニ・外食・重複購入・少額の積み重ねなど)を具体的に 2) それぞれ月あたりの削減見込み額 3) 実行しやすい順に3つ提案。金額は円で、根拠となる行を示してください。',
-  budget: 'この家計データをもとに、来月のカテゴリ別予算案を作ってください。今月の実績を基準に、無理のない範囲で各カテゴリの上限額を提案し、表(カテゴリ/今月実績/来月案/理由)にまとめてください。特別なイベント予定は考慮しなくて構いません。'
+  budget: 'この家計データをもとに、来月のカテゴリ別予算案を作ってください。今月の実績を基準に、無理のない範囲で各カテゴリの上限額を提案し、表(カテゴリ/今月実績/来月案/理由)にまとめてください。特別なイベント予定は考慮しなくて構いません。',
+  action: `この家計データから、私の消費行動のパターンを幅広く読み取ってください。日付(曜日)・店舗名・住所・カテゴリ・金額・支払方法を使い、次の順で分析してください。
+1) 曜日別の傾向: 曜日ごとの支出額・件数・平均単価を表にし、平日と休日の差、支出が膨らむ曜日とその理由の仮説。
+2) 場所別の傾向: 店舗名・住所から生活圏(自宅・職場・最寄り駅など)を推定し、どのエリアで何にいくら使っているかを表に。同じエリアでの重複した買い物。
+3) 動線の推測: 記録の並び順から買い物の回り方(例: 駅前で食料、帰りにコンビニ)を推測。
+4) 店舗・カテゴリの使い分け: スーパー/コンビニ/外食/ドラッグストアなどの役割分担と、単価・頻度の違い。
+5) 習慣化している行動と、単発の支出を分けて整理。
+6) 行動を変えると効果が大きい点を、削減見込み額つきで3つ。
+住所や店舗名が空の行は「不明」として扱い、推測は断定せず「可能性」と根拠(該当する行)を示してください。最後に、曜日×場所の支出を1枚の表にまとめてください。`
 };
 function aiText(kind) {
   const list = histFilteredList();
@@ -3195,14 +3203,16 @@ function openAiShare() {
   window._aiKind = window._aiKind || 'total';
   openModal(`<h2>AIに共有 <span class="tag">${esc(histRangeLabel())}</span></h2>
     <label>依頼の種類</label>
-    <select id="ai-kind" onchange="aiPreview()">
+    <select id="ai-kind" onchange="aiKindChanged()">
       <option value="total" ${window._aiKind === 'total' ? 'selected' : ''}>総合分析</option>
       <option value="saving" ${window._aiKind === 'saving' ? 'selected' : ''}>節約の提案</option>
       <option value="budget" ${window._aiKind === 'budget' ? 'selected' : ''}>来月の予算案</option>
+      <option value="action" ${window._aiKind === 'action' ? 'selected' : ''}>行動分析(曜日・場所)</option>
     </select>
+    <div class="hint" style="margin:-2px 0 8px">「行動分析」を選ぶと、曜日・場所の解析のため<b>店舗名と住所を自動でオン</b>にします(あとから外せます)。</div>
     <div class="pvchkrow"><span class="pvchklab">含める項目</span>
-      <label class="pvchk"><input type="checkbox" ${priv().shop ? 'checked' : ''} onchange="aiPriv('shop',this.checked)"> 店舗名</label>
-      <label class="pvchk"><input type="checkbox" ${priv().addr ? 'checked' : ''} onchange="aiPriv('addr',this.checked)"> 住所</label>
+      <label class="pvchk"><input type="checkbox" id="ai-pr-shop" ${priv().shop ? 'checked' : ''} onchange="aiPriv('shop',this.checked)"> 店舗名</label>
+      <label class="pvchk"><input type="checkbox" id="ai-pr-addr" ${priv().addr ? 'checked' : ''} onchange="aiPriv('addr',this.checked)"> 住所</label>
       <label class="pvchk"><input type="checkbox" ${priv().tel ? 'checked' : ''} onchange="aiPriv('tel',this.checked)"> 電話番号</label></div>
     <label>送る内容(編集できます)</label>
     <textarea id="ai-text" rows="11" style="font-size:11.5px;line-height:1.5">${esc(aiText(window._aiKind))}</textarea>
@@ -3210,6 +3220,19 @@ function openAiShare() {
       <button class="btn primary" onclick="aiShare()">共有する</button></div>
     <button class="btn sub block mt" onclick="aiCopy()">テキストをコピー</button>
     <div class="hint mt">共有先でChatGPTやGeminiを選ぶと、そのまま分析を依頼できます。住所・電話番号は初期状態では含めません(チェックで追加)。共有先での扱いはご確認ください。</div>`);
+}
+async function aiKindChanged() {
+  const k = (document.getElementById('ai-kind') || {}).value || 'total';
+  window._aiKind = k;
+  if (k === 'action') {
+    if (!priv().shop) await setPriv('shop', true);
+    if (!priv().addr) await setPriv('addr', true);
+    const sp = document.getElementById('ai-pr-shop'), ap = document.getElementById('ai-pr-addr');
+    if (sp) sp.checked = true;
+    if (ap) ap.checked = true;
+  }
+  const ta = document.getElementById('ai-text');
+  if (ta) ta.value = aiText(k);
 }
 function aiPreview() {
   const k = (document.getElementById('ai-kind') || {}).value || 'total';
