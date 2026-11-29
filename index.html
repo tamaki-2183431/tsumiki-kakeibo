@@ -3374,7 +3374,7 @@ function renderAsset() {
       </div>
     </div>
     <details class="xa-chart">
-      <summary><span>日足チャート${buys.length ? '<em>点線=買い注文</em>' : ''}</span>
+      <summary><span>日足チャート <span onclick="event.stopPropagation()">${hbtn('qa-price')}</span>${buys.length ? '<em>点線=買い注文</em>' : ''}</span>
         <span class="xa-ts">${pc.ts ? fmtDateTime(pc.ts).slice(5) + ' 更新' : ''}</span>
         <button class="xa-ref" onclick="event.preventDefault();fetchPriceOnce()" aria-label="価格を更新">${XA_REFRESH}</button>
         ${XA_CHEV}</summary>
