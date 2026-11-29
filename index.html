@@ -735,6 +735,11 @@ div.errskip{display:none}
 .hm-cap .hm-done{display:inline-flex;align-items:center;gap:4px;font-weight:800;color:var(--ok)}
 .hm-cap .hm-done i{width:13px;height:13px;border-radius:50%;background:var(--ok);color:#fff;font-size:9px;line-height:13px;text-align:center;font-style:normal;flex:none;font-weight:700}
 .hm-cap .hm-plus{color:var(--ok);font-weight:800}
+/* ホーム: 保有数量を主役に、円換算は参考値 */
+.hm-big-row{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.hm-qty{font-size:30px;font-weight:800;letter-spacing:-.03em;font-variant-numeric:tabular-nums;line-height:1.1}
+.hm-qty small{font-size:14px;font-weight:700;margin-left:2px}
+.hm-yen{font-size:15px;font-weight:800;color:var(--sub);font-variant-numeric:tabular-nums}
 </style>
 </head>
 <body>
@@ -1346,12 +1351,12 @@ function renderHome() {
       const rec = sellT / buyT * 100;
       const recW = Math.max(0, Math.min(100, rec));
       const unrealPct = st.unsoldPrincipal > 0 && price > 0 ? st.unrealized / st.unsoldPrincipal * 100 : 0;
-      const big = price > 0 ? evalJpy : st.unsoldPrincipal;
+      const holdQty = st.holdingsQty;
       return `
-    <div class="hm-big">${fmtYen(big)}</div>
-    <div class="hm-pl ${price > 0 ? (st.unrealized > 0 ? 'up' : st.unrealized < 0 ? 'down' : '') : 'na'}">${price > 0
-      ? `含み <b>${fmtSignYen(st.unrealized)}</b><span class="hint">(${unrealPct >= 0 ? '+' : ''}${unrealPct.toFixed(1)}%)</span>`
-      : `含み <b>—</b><span class="hint">価格を取得できていません</span>`}</div>
+    <div class="hm-big-row"><span class="hm-qty">${fmtQty(holdQty, a.qtyDecimals)}<small>${esc(a.code)}</small></span><span class="hm-yen">${holdQty > 0 ? (price > 0 ? '≈ ' + fmtYen(evalJpy) : '円換算 —') : 'すべて売却済み'}</span></div>
+    ${holdQty > 0 ? `<div class="hm-pl ${price > 0 ? (st.unrealized > 0 ? 'up' : st.unrealized < 0 ? 'down' : '') : 'na'}">${price > 0
+      ? `含み <b>${fmtSignYen(st.unrealized)}</b><span class="hint">(${unrealPct >= 0 ? '+' : ''}${unrealPct.toFixed(1)}%)・1 ${esc(a.code)} ${fmtYen(price)}</span>`
+      : `含み <b>—</b><span class="hint">価格を取得できていません</span>`}</div>` : ''}
     <div class="hm-g"><span class="sg buy" style="width:${recW.toFixed(1)}%"></span>${recW < 100 ? `<span class="sg pend" style="width:${(100 - recW).toFixed(1)}%"></span>` : ''}</div>
     <div class="hm-cap">${rec > 100.5
       ? `<span class="hm-done"><i>✓</i>元本回収 達成</span><span><b class="hm-plus">${fmtSignYen(Math.round(sellT - buyT))}</b> 上回る</span>`
