@@ -1325,7 +1325,7 @@ function renderHome() {
   </div>
 
   ${am ? `<div class="card">
-    <h2>つみ立てゲージ <span class="tag">支出ごとに積み上がる</span> ${hbtn('qa-home')}</h2>
+    <h2>つみ立てゲージ <span class="tag">支出ごとに積み上がる</span> ${hbtn('qa-gauge')}</h2>
     <div class="hm-two">
       <div><div class="k"><i class="blk buy"></i>買い注文中</div>
         <div class="v">${fmtYen(amtOrder)}</div><div class="s">${inOrder.length}件</div></div>
@@ -1583,9 +1583,9 @@ function renderHelp() {
       <h3 class="qagroup" id="qa-receipt">レシート・カテゴリ</h3>
       <h3 class="qagroup" id="qa-ui">画面の使い方</h3>
       <details id="qa-home"><summary>ホームの数字はどこを見ればいい?</summary>
-        <div class="a">上から<b>今月の収支(収入−支出)</b>、つみたてモードなら「つみ立てゲージ」と「資産の状況」、最後に直近の記録が並びます。各カード右上の「?」からこの説明に戻れます。詳細は家計簿タブの「集計」で、概要(今月の結論)→内訳(カテゴリ・日別)→推移(6ヶ月)の順に掘り下げられます。</div></details>
+        <div class="a">上から順に、家計の入力(レシート・手入力)→今月の家計(収入・支出・収支)→つみ立てゲージ(未購入の内訳)→資産の状況(保有と元本回収)→今月の記録(直近)です。各カード右上の「?」で、そのカードの数字の意味を個別に確認できます。月の内訳は家計簿タブの「集計」で、概要(今月の結論)→内訳(カテゴリ・日別)→推移(6ヶ月)の順に掘り下げられます。</div></details>
       <details id="qa-entry"><summary>支出と収入はどう切り替えて記録しますか?</summary>
-        <div class="a">記録タブ上部の「支出 / 収入」で切り替えます。日付・カテゴリ・金額は必須で、店舗名・商品名・支払方法・メモは任意です。「続けて入力」をオンにすると、登録後も日付とカテゴリを保ったまま次の入力を続けられます。</div></details>
+        <div class="a">家計簿タブ上部の「支出 / 収入」で切り替えます。日付・カテゴリ・金額は必須で、店舗名・商品名・支払方法・メモは任意です。「続けて入力」をオンにすると、登録後も日付とカテゴリを保ったまま次の入力を続けられます。</div></details>
       <details id="qa-history"><summary>記録した支出を探す・直す・消すには?</summary>
         <div class="a">家計簿タブ →「履歴」で一覧できます。検索欄に店舗名・商品名・メモを入れると絞り込め、期間(全期間/今年/先月/今月)・カテゴリ・支払方法・並び順(新しい順/金額の高い順/低い順)も指定できます。行をタップすると詳細が開き、そこから編集・削除ができます。<b>削除直後は9秒間「元に戻す」</b>が出ます。</div></details>
       <details id="qa-summary-tabs"><summary>集計タブの「概要 / カテゴリ / 日別」はどう使い分けますか?</summary>
@@ -1623,12 +1623,12 @@ function renderHelp() {
       <div class="a">改名しても過去の記録は<b>新しい名前で表示</b>されます(記録はカテゴリIDで紐づいているため)。削除は使用中の記録があるとできない仕様です。先に該当の記録を別カテゴリへ変更してから削除してください。</div></details>
       <h3 class="qagroup" id="qa-log">記録・集計</h3>
       <details id="qa-midmonth"><summary>月の途中から使い始めました。過去の分は?</summary>
-      <div class="a">記録タブで日付を過去にして登録すれば、その月の集計に入ります。登録済みの記録も「編集」から日付を変更できます。</div></details>
-      <details id="qa-unbought"><summary>支出を登録したのに「未購入金額」が増えません</summary>
-      <div class="a">設定 →「表示モード」が<b>「家計簿のみ」</b>になっていると積み立ては行いません。「家計 + つみたて」に切り替えると、その時点の支出分から表示されます。支出の修正・削除にも自動で追従します。</div></details>
+      <div class="a">家計簿タブで日付を過去にして登録すれば、その月の集計に入ります。登録済みの記録も「編集」から日付を変更できます。</div></details>
+      <details id="qa-unbought"><summary>支出を登録したのに「未購入の合計」が増えません</summary>
+      <div class="a">設定 →「表示モード」が<b>「家計簿のみ」</b>になっていると積み立ては行いません。「家計 + つみたて」に切り替えると、その時点の支出分から「未購入の合計」に表示されます。支出の修正・削除にも自動で追従します。</div></details>
       <h3 class="qagroup" id="qa-asset">つみたて・資産</h3>
       <details id="qa-assets-view"><summary>資産タブの数字は何を表していますか?</summary>
-        <div class="a">未注文は「家計簿の支出のうち、まだ購入していない金額」、未売却ロットは「買ったまま売っていない数量と取得単価」、完了サイクルは「売却まで終わった分の実現損益」です。価格は参考値で、手数料は含みません。</div></details>
+        <div class="a">「未注文」は支出のうちまだ買っていない金額、「手元の元本」は買ったまま売っていない分の取得額(数量付き)、「回収済み」は売却で戻った累計、「完了n回・実現」は売却まで終わった回数と実現損益です。ホームのカードの数字の読み方は「「資産の状況」カードの数字の見方」にまとめています。価格は参考値で、手数料は含みません。</div></details>
       <details id="qa-card"><summary>「資産の状況」カードの数字の見方</summary>
         <div class="a"><b>31 XRP ≈ 4,622円</b> — 左が今持っている数量、右が現在価格で換算した評価額です。円で持っているのではなく、XRPを円に直すといくらか、という意味です。<br><br>
 <b>含み +146円(+3.3%)</b> — まだ売っていない分の損益(評価額 − 手元の元本)。売るまで確定しません。右端の「1 XRP 149円」は換算に使った現在価格です。<br><br>
@@ -1639,6 +1639,9 @@ function renderHelp() {
 <b>3列の内訳</b> — 回収済み=売却で戻った累計(売却回数付き) / 手元の元本=まだ売っていない分の取得額(数量付き) / 平均取得=手元1 XRPあたりの取得単価(現在価格と比較)<br><br>
 <b>下部</b> — 元本回収が100%を超えたときは回収率を、ふだんは「売り注文中n件」または「完了n回・実現損益」を表示します。<br><br>
 価格は参考値で、手数料は含みません。</div></details>
+      <details id="qa-gauge"><summary>「つみ立てゲージ」の2つの金額は何ですか?</summary>
+        <div class="a"><b>買い注文中</b>=支出のうち、買い注文を出して約定待ちの金額。<b>未注文</b>=まだ注文していない金額です。2つの合計が「未購入の合計」で、支出を登録するたびに同額が増えます。<br><br>
+金のバーが買い注文中、グレーが未注文で、幅は金額の比率です。下のボタンは、未注文があれば資産タブの購入準備へ移動するだけで、アプリが発注することはありません(注文中だけのときは約定の確認へ移動します)。</div></details>
       <details id="qa-currency"><summary>通貨マスタを増やすと何が変わりますか?</summary>
         <div class="a">管理する暗号資産を追加でき、価格取得・購入/売却画面・損益計算がその通貨に切り替わります。設定画面で通貨ごとに有効/無効を切り替えられます。</div></details>
 
@@ -1723,7 +1726,7 @@ function renderLedger() {
   if (S.ledgerTab === 'shops') body.innerHTML = shopsHtml();
 }
 
-/* --- 記録タブ --- */
+/* --- 家計簿タブ --- */
 function ledgerEntryHtml() {
   const recent = S.txs.filter(t => t.date.slice(0, 7) === nowYm()).slice(0, 8);
   return `
@@ -2377,7 +2380,7 @@ function ledgerDayCardHtml(days, ym) {
     <svg class="chart" viewBox="0 0 ${DW} ${DH}" role="img" aria-label="日別収支グラフ(棒+折れ線)">${bars}${lines}${dots}${axis}</svg>
     <div class="legend"><span><span class="sw" style="background:var(--spend)"></span>支出</span>
     <span class="lgsub">棒=日ごとの金額 / 折れ線=同じ金額の推移</span></div>
-    ${active.length === 0 ? '<div class="hint">この月の記録はまだありません。記録タブから支出・収入を登録できます。</div>' : active.map(d => {
+    ${active.length === 0 ? '<div class="hint">この月の記録はまだありません。家計簿タブから支出・収入を登録できます。</div>' : active.map(d => {
       const wd = WD[new Date(d.date + 'T00:00:00').getDay()];
       return `<div class="lrow tap" onclick="openDayDetail('${d.date}')">
         <div class="ico exp">${d.day}</div>
@@ -2396,7 +2399,7 @@ function anFill() {
   catch (e) {
     console.error('analysis card error', e);
     slot.innerHTML = `<div class="card"><h2>支出の分析 ${hbtn('qa-analysis')}</h2>
-      <div class="hint">分析カードの表示でエラーが発生しました(${esc(String(e && e.message || e))})。記録タブで支出を1件登録すると再計算されます。</div></div>`;
+      <div class="hint">分析カードの表示でエラーが発生しました(${esc(String(e && e.message || e))})。家計簿タブで支出を1件登録すると再計算されます。</div></div>`;
   }
 }
 /* --- カテゴリ予算 --- */
@@ -2547,7 +2550,7 @@ function openCatDetail(catId, ym) {
       <span class="amt">${fmtYen(x.v)}</span></div>`).join('')}
     <b class="seclab">支払い方法</b>
     ${Object.keys(pays).sort((a, b) => pays[b] - pays[a]).map(k => `<div class="prow"><span>${esc(k)}</span><b>${fmtYen(pays[k])}</b></div>`).join('')}
-    <div class="hint mt">「${esc(catName(catId))}」の明細は、記録タブでこのカテゴリを選ぶと確認できます。</div>`);
+    <div class="hint mt">「${esc(catName(catId))}」の明細は、家計簿タブでこのカテゴリを選ぶと確認できます。</div>`);
 }
 
 /* --- 日別の内訳モーダル --- */
@@ -3401,7 +3404,7 @@ function renderAsset() {
   const nU = todo.filter(t => t.u).reduce((s, t) => s + t.n, 0);
   const hero = `
   <div class="card xa-cyc">
-    <div class="xa-cyc-hd"><h2>いまのサイクル</h2>${nU ? `<span class="xa-todo-n">やること ${nU}件</span>` : ''}</div>
+    <div class="xa-cyc-hd"><h2>いまのサイクル ${hbtn('qa-assets-view')}</h2>${nU ? `<span class="xa-todo-n">やること ${nU}件</span>` : ''}</div>
     <div class="xa-pipe">
       ${stage('pend', pend.length, 'none', '未注文')}${arw}
       ${stage('buy', buys.length, 'buy', '買い注文中', nBuyR)}${arw}
