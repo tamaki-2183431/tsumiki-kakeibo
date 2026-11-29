@@ -1598,7 +1598,7 @@ function renderHelp() {
       <details id="qa-history"><summary>記録した支出を探す・直す・消すには?</summary>
         <div class="a">家計簿タブ →「履歴」で一覧できます。検索欄に店舗名・商品名・メモを入れると絞り込め、期間(全期間/今年/先月/今月)・カテゴリ・支払方法・並び順(新しい順/金額の高い順/低い順)も指定できます。行をタップすると詳細が開き、そこから編集・削除ができます。<b>削除直後は9秒間「元に戻す」</b>が出ます。</div></details>
       <details id="qa-summary-tabs"><summary>集計タブの「概要 / カテゴリ / 日別」はどう使い分けますか?</summary>
-        <div class="a">概要は今月の結論(収入・支出・収支・固定費)と支出の分析(前月比・予算・気づき)、内訳は「カテゴリ」(どこに使ったか)と「日別」(いつ使ったか)の切替、推移は直近6ヶ月の支出(合計/カテゴリ別)です。収入を表示するのは概要だけにしています。月の切り替え(← 前月 / 次月 →)はタブのすぐ上にあり、3つすべてに連動します。過去の月を見ているときは「今月」で戻れます。</div></details>
+        <div class="a">概要は今月の結論(収入・支出・収支・固定費)と支出の分析(前月比・予算・気づき)、内訳は「カテゴリ」(どこに使ったか)と「日別」(いつ使ったか)の切替、推移は直近6ヶ月の収入(上向きの棒)・支出(下向きの棒)・収支(折れ線)で、「カテゴリ別」に切り替えると支出の積み上げになります。収入の詳細は概要に表示しています。月の切り替え(← 前月 / 次月 →)はタブのすぐ上にあり、3つすべてに連動します。過去の月を見ているときは「今月」で戻れます。</div></details>
       <details id="qa-analysis"><summary>「支出の分析」のグラフと「見えてきたこと」は何を見ていますか?</summary>
         <div class="a">積み上げグラフは直近6ヶ月のカテゴリ別支出で、棒の色＝カテゴリです(凡例と同じ色)。「カテゴリ別 前月比」は今月と前月の差、「見えてきたこと」は増減・貯蓄率・新しく登場したカテゴリ・予算超過を自動で拾ったものです。棒や凡例をタップすると、そのカテゴリの6ヶ月推移とお店別の内訳が開きます。</div></details>
       <details id="qa-budget"><summary>カテゴリ予算はどこで設定しますか?</summary>
@@ -2394,22 +2394,67 @@ function ledgerTrendCardHtml(ym) {
     <button onclick="S.trendMode='total';renderLedger()" class="${mode === 'total' ? 'on' : ''}">合計</button>
     <button onclick="S.trendMode='cat';renderLedger()" class="${mode === 'cat' ? 'on' : ''}">カテゴリ別</button></div>`;
   if (mode === 'total') {
-    const W = 560, H = 190, pad = 34, bw = 26;
-    const maxM = Math.max(1, ...months.map(m => m.expense));
-    let bars = '';
-    months.forEach((m, i) => {
-      const stp = (W - pad - 10) / 6;
-      const x = pad + i * stp + (stp - bw) / 2;
-      const he = Math.round(m.expense / maxM * (H - 52));
-      if (he > 0) bars += `<rect x="${x.toFixed(1)}" y="${H - 32 - he}" width="${bw}" height="${he}" rx="3" fill="${m.ym === ym ? 'var(--spend)' : 'var(--surface2)'}"/>`;
-      bars += `<text x="${(x + bw / 2).toFixed(1)}" y="${(H - 38 - he).toFixed(1)}" text-anchor="middle" font-size="10" fill="var(--sub)">${m.expense ? Math.round(m.expense / 1000) + 'k' : ''}</text>`;
-      bars += `<text x="${(x + bw / 2).toFixed(1)}" y="${H - 12}" text-anchor="middle" font-size="11" fill="${m.ym === ym ? 'var(--ink)' : 'var(--sub)'}" font-weight="${m.ym === ym ? '700' : '400'}">${Number(m.ym.slice(5))}月</text>`;
+    const W = 560, H = 318, padL = 46, padR = 16, topY = 16, botY = H - 26;
+    const mm = [];
+    for (let i2 = 5; i2 >= 0; i2--) {
+      const y2 = anYmShift(ym, -i2);
+      let inc = 0, exp = 0;
+      S.txs.forEach(t => {
+        if ((t.date || '').slice(0, 7) !== y2) return;
+        if (t.type === 'expense') exp += t.amount; else inc += t.amount;
+      });
+      mm.push({ ym: y2, inc, exp, net: inc - exp });
+    }
+    const maxV = Math.max(1, ...mm.map(m => Math.max(m.inc, m.exp)));
+    const STEPS = [1000, 2000, 5000, 10000, 20000, 50000, 100000, 200000, 500000, 1000000, 2000000, 5000000];
+    const step = STEPS.find(v => v * 2 >= maxV) || 10000000;
+    const half = (botY - topY) / 2, zero = topY + half;
+    const sc = v => v / (step * 2) * half;
+    const stp = (W - padL - padR) / mm.length;
+    const bw = Math.min(20, stp * 0.30);
+    const kFmt = v => Math.abs(v) >= 1000 ? (v / 1000).toLocaleString('ja-JP') + 'k' : String(Math.round(v));
+    let g = '';
+    [-2, -1, 1, 2].forEach(k => {
+      const y = (zero - sc(k * step)).toFixed(1);
+      g += `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="var(--surface2)" stroke-width="1" stroke-dasharray="3 4"/>`;
+      g += `<text x="${padL - 8}" y="${(Number(y) + 3.5).toFixed(1)}" text-anchor="end" font-size="10" fill="var(--sub)">${k > 0 ? kFmt(k * step) : '-' + kFmt(-k * step)}</text>`;
+    });
+    g += `<text x="${padL - 8}" y="${(zero + 3.5).toFixed(1)}" text-anchor="end" font-size="10" fill="var(--sub)">0</text>`;
+    g += `<line x1="${padL}" y1="${zero.toFixed(1)}" x2="${W - padR}" y2="${zero.toFixed(1)}" stroke="var(--line2)" stroke-width="1.5"/>`;
+    const cx = i3 => padL + i3 * stp + stp / 2;
+    const pts = [];
+    mm.forEach((m, i3) => {
+      const x = cx(i3);
+      const hi = m.inc > 0 ? Math.max(2, sc(m.inc)) : 0;
+      const he = m.exp > 0 ? Math.max(2, sc(m.exp)) : 0;
+      if (hi) g += `<rect x="${(x - bw / 2).toFixed(1)}" y="${(zero - hi).toFixed(1)}" width="${bw.toFixed(1)}" height="${hi.toFixed(1)}" rx="3" fill="var(--asset)"><title>${Number(m.ym.slice(5))}月 収入 ${fmtYen(m.inc)}</title></rect>`;
+      if (he) g += `<rect x="${(x - bw / 2).toFixed(1)}" y="${zero.toFixed(1)}" width="${bw.toFixed(1)}" height="${he.toFixed(1)}" rx="3" fill="var(--spend)"><title>${Number(m.ym.slice(5))}月 支出 ${fmtYen(m.exp)}</title></rect>`;
+      g += `<text x="${x.toFixed(1)}" y="${(botY + 16).toFixed(1)}" text-anchor="middle" font-size="11" fill="${m.ym === ym ? 'var(--ink)' : 'var(--sub)'}" font-weight="${m.ym === ym ? '700' : '400'}">${Number(m.ym.slice(5))}月</text>`;
+      pts.push([x, zero - sc(m.net)]);
+      if (m.ym === ym) {
+        if (m.inc) g += `<text x="${x.toFixed(1)}" y="${(zero - hi - 6).toFixed(1)}" text-anchor="middle" font-size="10" font-weight="700" fill="var(--asset)">${kFmt(m.inc)}</text>`;
+        if (m.exp) g += `<text x="${x.toFixed(1)}" y="${(zero + he + 13).toFixed(1)}" text-anchor="middle" font-size="10" font-weight="700" fill="var(--spend)">-${kFmt(m.exp)}</text>`;
+      }
+    });
+    g += `<polyline points="${pts.map(pt => pt[0].toFixed(1) + ',' + pt[1].toFixed(1)).join(' ')}" fill="none" stroke="var(--income)" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>`;
+    pts.forEach((pt, i4) => {
+      g += `<circle cx="${pt[0].toFixed(1)}" cy="${pt[1].toFixed(1)}" r="4" fill="var(--surface)" stroke="var(--income)" stroke-width="2.2"/>`;
+      const m = mm[i4];
+      if (m.ym === ym) {
+        const label = (m.net >= 0 ? '+' : '-') + fmtYen(Math.abs(m.net), false);
+        const tw = label.length * 6.6 + 14;
+        const bx = Math.max(padL, Math.min(W - padR - tw, pt[0] - tw / 2));
+        const by = pt[1] <= zero ? pt[1] - 27 : pt[1] + 13;
+        g += `<rect x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${tw.toFixed(1)}" height="18" rx="9" fill="var(--income)"/><text x="${(bx + tw / 2).toFixed(1)}" y="${(by + 12.5).toFixed(1)}" text-anchor="middle" font-size="10" font-weight="700" fill="#fff">${label}</text>`;
+      }
     });
     return `<div class="card">${tabs}
-      <h2>月ごとの支出(直近6ヶ月) ${hbtn('qa-summary-tabs')}</h2>
-      <svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="月ごとの支出">${bars}</svg>
-      <div class="legend"><span><span class="sw" style="background:var(--spend)"></span>支出</span>
-      <span class="lgsub">選択中の月を濃く表示 / カテゴリ別に切り替えできます</span></div></div>`;
+      <h2>収入・支出・収支の推移(直近6ヶ月) ${hbtn('qa-summary-tabs')}</h2>
+      <svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="収入・支出・収支の推移">${g}</svg>
+      <div class="legend"><span><span class="sw" style="background:var(--asset)"></span>収入</span>
+      <span><span class="sw" style="background:var(--spend)"></span>支出</span>
+      <span><span class="sw" style="background:var(--income);width:14px;height:3px;border-radius:2px"></span>収支</span></div>
+      <div class="hint" style="margin-top:8px">収入は上向き、支出は下向きの棒、差し引きの収支は折れ線です。選択中の月(太字のラベル)の金額を表示しています。支出の内訳は「カテゴリ別」で確認できます。</div></div>`;
   }
   const ms = [];
   for (let i = 5; i >= 0; i--) {
