@@ -1342,7 +1342,7 @@ function renderHome() {
   </div>
 
   ${a ? `<div class="card">
-    <h2>資産の状況<span class="tag">${esc(a.code)}</span> ${hbtn('qa-assets-view')}</h2>
+    <h2>資産の状況<span class="tag">${esc(a.code)}</span> ${hbtn('qa-card')}</h2>
     ${(() => {
       const buyT = st.totalBuyJPY, sellT = st.totalSellJPY;
       const cyc = S.sales.filter(x => x.assetId === a.id).length;
@@ -1629,6 +1629,16 @@ function renderHelp() {
       <h3 class="qagroup" id="qa-asset">つみたて・資産</h3>
       <details id="qa-assets-view"><summary>資産タブの数字は何を表していますか?</summary>
         <div class="a">未注文は「家計簿の支出のうち、まだ購入していない金額」、未売却ロットは「買ったまま売っていない数量と取得単価」、完了サイクルは「売却まで終わった分の実現損益」です。価格は参考値で、手数料は含みません。</div></details>
+      <details id="qa-card"><summary>「資産の状況」カードの数字の見方</summary>
+        <div class="a"><b>31 XRP ≈ 4,622円</b> — 左が今持っている数量、右が現在価格で換算した評価額です。円で持っているのではなく、XRPを円に直すといくらか、という意味です。<br><br>
+<b>含み +146円(+3.3%)</b> — まだ売っていない分の損益(評価額 − 手元の元本)。売るまで確定しません。右端の「1 XRP 149円」は換算に使った現在価格です。<br><br>
+<b>金色のバーと「元本回収」</b> — 支出から回したお金(投入)のうち、売却でどれだけ戻ったかを示します。<br>
+・〜99%…「あと ◯円」= 元本まで残っている金額<br>
+・ちょうど100%…「✓ 元本回収 ちょうど」<br>
+・100%超…「✓ 元本回収 達成 +◯円 上回る」= 元本以上に戻っている状態<br><br>
+<b>3列の内訳</b> — 回収済み=売却で戻った累計(売却回数付き) / 手元の元本=まだ売っていない分の取得額(数量付き) / 平均取得=手元1 XRPあたりの取得単価(現在価格と比較)<br><br>
+<b>下部</b> — 元本回収が100%を超えたときは回収率を、ふだんは「売り注文中n件」または「完了n回・実現損益」を表示します。<br><br>
+価格は参考値で、手数料は含みません。</div></details>
       <details id="qa-currency"><summary>通貨マスタを増やすと何が変わりますか?</summary>
         <div class="a">管理する暗号資産を追加でき、価格取得・購入/売却画面・損益計算がその通貨に切り替わります。設定画面で通貨ごとに有効/無効を切り替えられます。</div></details>
 
