@@ -696,6 +696,23 @@ div.errskip{display:none}
  72%{opacity:.95;transform:translate3d(calc(var(--tx) * 1.14),calc(var(--ty) * .1),0) rotate(var(--r2))}
  100%{opacity:0;transform:translate3d(calc(var(--tx) * 1.24),var(--fy),0) rotate(var(--r3))}}
 @media (prefers-reduced-motion:reduce){#party{display:none}}
+/* ホーム: 未購入の内訳(買い注文中/未注文) */
+.hm-two{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:2px}
+.hm-two>div{min-width:0}
+.hm-two>div+div{border-left:1px solid var(--line2);padding-left:10px}
+.hm-two .k{display:flex;align-items:center;gap:5px;font-size:11px;color:var(--sub);font-weight:600}
+.hm-two .k .blk{width:11px;height:12px;border-radius:3px;flex:none}
+.hm-two .v{font-size:20px;font-weight:800;font-variant-numeric:tabular-nums;letter-spacing:-.02em;margin-top:3px}
+.hm-two>div:first-child .v{color:#a8791f}
+.hm-two>div:last-child .v{color:var(--ink)}
+.hm-two .s{font-size:10.5px;color:var(--faint);font-variant-numeric:tabular-nums}
+.hm-g{display:flex;height:12px;border-radius:99px;overflow:hidden;background:var(--line2);margin-top:11px}
+.hm-g .sg{height:100%;transition:width .35s ease}
+.hm-g .sg.buy{background:#e3b45f;box-shadow:inset 0 0 0 1.5px #c8923a;border-radius:99px 3px 3px 99px}
+.hm-g .sg.pend{background:#c9d3cd;border-radius:3px 99px 99px 3px}
+.hm-g .sg.buy:only-child,.hm-g .sg.pend:only-child{border-radius:99px}
+.hm-cap{display:flex;justify-content:space-between;gap:8px;margin-top:7px;font-size:11px;color:var(--sub);font-variant-numeric:tabular-nums}
+.hm-cap b{color:var(--ink);font-weight:700}
 </style>
 </head>
 <body>
@@ -1241,14 +1258,13 @@ function renderHome() {
   const balance = sum.balance;
   const am = assetModeOn();
 
-  // 積み立てゲージ(bricks): 最大12件を幅比で表示
-  let bricks = '';
-  const tot = Math.max(pend, 1);
-  resv.slice(0, 12).forEach((r, i) => {
-    const cls = i % 3 === 1 ? ' alt' : i % 3 === 2 ? ' alt2' : '';
-    bricks += `<div class="brick${cls}" style="width:${(r.amount / tot * 100).toFixed(1)}%"></div>`;
-  });
-  if (pend === 0) bricks = '<div class="empty">まだ積み立てはありません</div>';
+  // 積み立てゲージ: 「買い注文中」と「まだ注文していない」に分けて見せる
+  const orderedIds = new Set(S.purchaseOrders.filter(o => (o.status || 'open') === 'open').flatMap(o => o.reserveIds || []));
+  const inOrder = resv.filter(r => orderedIds.has(r.id));
+  const notOrdered = resv.filter(r => !orderedIds.has(r.id));
+  const amtOrder = inOrder.reduce((t, r) => t + r.amount, 0);
+  const amtPend = notOrdered.reduce((t, r) => t + r.amount, 0);
+  const gPct = v => pend > 0 ? Math.max(0, Math.min(100, v / pend * 100)) : 0;
 
   document.getElementById('scr-home').innerHTML = `
   ${bkBannerHtml()}
@@ -1282,15 +1298,20 @@ function renderHome() {
   </div>
 
   ${am ? `<div class="card">
-    <h2>つみ立てゲージ <span class="tag">支出ごとに積み上げ</span> ${hbtn('qa-home')}</h2>
-    <div style="display:flex;justify-content:space-between;align-items:baseline">
-      <span class="hint">未購入金額(自動積立)</span>
-      <span class="bigmoney" style="font-size:28px;color:var(--asset)">${fmtYen(pend)}</span>
+    <h2>つみ立てゲージ <span class="tag">支出ごとに積み上がる</span> ${hbtn('qa-home')}</h2>
+    <div class="hm-two">
+      <div><div class="k"><i class="blk buy"></i>買い注文中</div>
+        <div class="v">${fmtYen(amtOrder)}</div><div class="s">${inOrder.length}件</div></div>
+      <div><div class="k"><i class="blk none"></i>未注文</div>
+        <div class="v">${fmtYen(amtPend)}</div><div class="s">${notOrdered.length}件</div></div>
     </div>
-    <div class="gauge mt"><div class="strip">${bricks}</div>
-      <div class="cap"><span>${resv.length ? resv.length + '件の支出分' : ''}</span><span>${a ? esc(a.code) + ' の購入資金' : ''}</span></div>
-    </div>
-    ${pend > 0 ? '<button class="btn primary block mt" onclick="prepForBuy()">この金額で購入準備へ</button>' : '<div class="hint">支出を登録すると、同額がここに積み上がります。</div>'}
+    <div class="hm-g">${amtOrder ? `<span class="sg buy" style="width:${gPct(amtOrder).toFixed(1)}%"></span>` : ''}${amtPend ? `<span class="sg pend" style="width:${gPct(amtPend).toFixed(1)}%"></span>` : ''}</div>
+    <div class="hm-cap"><span>未購入の合計 <b>${fmtYen(pend)}</b></span><span>${a ? esc(a.code) + ' の購入資金' : ''}</span></div>
+    ${amtPend > 0
+      ? `<button class="btn primary block mt" onclick="prepForBuy()">未注文 ${fmtYen(amtPend)} で購入準備へ</button>`
+      : amtOrder > 0
+        ? `<button class="btn primary block mt" onclick="go('asset')">買い注文中 ${fmtYen(amtOrder)} の約定を確認へ</button>`
+        : `<div class="hint">支出を登録すると、同額がここに積み上がります。</div>`}
   </div>
 
   ${a ? `<div class="card">
