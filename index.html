@@ -713,6 +713,24 @@ div.errskip{display:none}
 .hm-g .sg.buy:only-child,.hm-g .sg.pend:only-child{border-radius:99px}
 .hm-cap{display:flex;justify-content:space-between;gap:8px;margin-top:7px;font-size:11px;color:var(--sub);font-variant-numeric:tabular-nums}
 .hm-cap b{color:var(--ink);font-weight:700}
+/* ホーム: 資産の状況(元本回収) */
+.hm-big{font-size:30px;font-weight:800;letter-spacing:-.03em;font-variant-numeric:tabular-nums;line-height:1.1}
+.hm-pl{display:flex;align-items:baseline;gap:6px;margin-top:5px;font-size:12.5px;font-weight:700;font-variant-numeric:tabular-nums;color:var(--sub)}
+.hm-pl b{font-weight:800}
+.hm-pl.up,.hm-pl.up b{color:var(--ok)}
+.hm-pl.down,.hm-pl.down b{color:var(--danger)}
+.hm-pl.na{color:var(--faint)}
+.hm-three{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:12px}
+.hm-three>div{min-width:0}
+.hm-three>div+div{border-left:1px solid var(--line2);padding-left:8px}
+.hm-three .k{font-size:10.5px;color:var(--sub);font-weight:600}
+.hm-three .v{font-size:16.5px;font-weight:800;font-variant-numeric:tabular-nums;letter-spacing:-.02em;margin-top:2px;white-space:nowrap}
+.hm-three .s{font-size:10px;color:var(--faint);font-variant-numeric:tabular-nums;margin-top:1px}
+.hm-foot{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:12px;font-size:10.5px;color:var(--faint)}
+.hm-foot .cyc{display:inline-flex;align-items:center;gap:5px;font-weight:700;color:var(--sub);font-variant-numeric:tabular-nums}
+.hm-foot .cyc .dot{width:5px;height:5px;border-radius:50%;background:var(--warn);flex:none}
+.hm-foot .lks{display:flex;gap:10px;flex:none}
+.hm-foot .lk{background:none;border:0;padding:2px 0;font:inherit;font-size:10.5px;font-weight:700;color:var(--asset);text-decoration:underline;text-underline-offset:2px}
 </style>
 </head>
 <body>
@@ -1316,15 +1334,32 @@ function renderHome() {
 
   ${a ? `<div class="card">
     <h2>資産の状況<span class="tag">${esc(a.code)}</span> ${hbtn('qa-assets-view')}</h2>
-    <div class="statgrid">
-      <div class="stat"><div class="l">現在価格</div><div class="v">${price > 0 ? fmtYen(price) : '---'}</div><div class="s" id="home-apistate"></div></div>
-      <div class="stat"><div class="l">現在の評価額</div><div class="v asset">${fmtYen(evalJpy)}</div><div class="s">保有 ${fmtQty(st.holdingsQty, a.qtyDecimals)} ${esc(a.code)}</div></div>
+    ${(() => {
+      const buyT = st.totalBuyJPY, sellT = st.totalSellJPY;
+      const cyc = S.sales.filter(x => x.assetId === a.id).length;
+      const openSell = S.sellOrders.filter(o => o.assetId === a.id && (o.status || 'open') === 'open').length;
+      if (!(buyT > 0)) return `<div class="hint">まだ購入していません。つみ立てゲージの「未注文」から買い注文を作れます。</div>`;
+      const rec = sellT / buyT * 100;
+      const recW = Math.max(0, Math.min(100, rec));
+      const unrealPct = st.unsoldPrincipal > 0 && price > 0 ? st.unrealized / st.unsoldPrincipal * 100 : 0;
+      const big = price > 0 ? evalJpy : st.unsoldPrincipal;
+      return `
+    <div class="hm-big">${fmtYen(big)}</div>
+    <div class="hm-pl ${price > 0 ? (st.unrealized > 0 ? 'up' : st.unrealized < 0 ? 'down' : '') : 'na'}">${price > 0
+      ? `含み <b>${fmtSignYen(st.unrealized)}</b><span class="hint">(${unrealPct >= 0 ? '+' : ''}${unrealPct.toFixed(1)}%)</span>`
+      : `含み <b>—</b><span class="hint">価格を取得できていません</span>`}</div>
+    <div class="hm-g"><span class="sg buy" style="width:${recW.toFixed(1)}%"></span>${recW < 100 ? `<span class="sg pend" style="width:${(100 - recW).toFixed(1)}%"></span>` : ''}</div>
+    <div class="hm-cap"><span>元本回収 <b>${rec.toFixed(0)}%</b></span><span>投入 ${fmtYen(buyT)}</span></div>
+    <div class="hm-three">
+      <div><div class="k">回収済み</div><div class="v">${fmtYen(sellT)}</div><div class="s">売却${cyc}回</div></div>
+      <div><div class="k">手元の元本</div><div class="v">${fmtYen(st.unsoldPrincipal)}</div><div class="s">${fmtQty(st.holdingsQty, a.qtyDecimals)} ${esc(a.code)}</div></div>
+      <div><div class="k">平均取得</div><div class="v">${st.avgRate > 0 ? '¥' + st.avgRate.toFixed(2) : '—'}</div><div class="s">現在 ${price > 0 ? fmtYen(price) : '—'}</div></div>
     </div>
-    <div class="row mt">
-      <button class="btn sub" onclick="go('asset')">XRPを買いに行く</button>
-      <button class="btn sub" onclick="go('xrphist')">完了した取引</button>
-    </div>
-    <div class="notebox">購入・売却の記録と損益は「資産」タブ、履歴は「履歴」タブで確認できます。</div>
+    <div class="hm-foot">
+      <span class="cyc">${openSell ? `<i class="dot"></i>売り注文中 ${openSell}件` : `完了 ${cyc}回・実現 ${fmtSignYen(st.realized)}`}</span>
+      <span class="lks"><button class="lk" onclick="go('xrphist')">完了した取引</button><button class="lk" onclick="go('asset')">XRPタブ</button></span>
+    </div>`;
+    })()}
   </div>` : ''}` : `<div class="card">
     <h2>今月の記録 <span class="tag">直近</span> ${hbtn('qa-history')}</h2>
     ${recentTxHtml(S.txs.filter(t => t.date.slice(0, 7) === ym).slice(0, 6))}
