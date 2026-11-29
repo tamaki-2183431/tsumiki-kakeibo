@@ -3129,13 +3129,13 @@ function histCsvText() {
   const list = histFilteredList();
   if (!list.length) return '';
   const pr = priv();
-  const head = ['日付', '時刻', '種別', 'カテゴリ'];
+  const head = ['日付', '時刻', '種別', 'カテゴリ', '固定費'];
   if (pr.shop) head.push('店舗名');
   head.push('商品名', '金額', '支払方法', 'メモ');
   if (pr.addr) head.push('店舗住所');
   if (pr.tel) head.push('店舗電話番号');
   const rows = list.map(t => {
-    const r = [t.date, t.time || '', t.type === 'expense' ? '支出' : '収入', catName(t.categoryId)];
+    const r = [t.date, t.time || '', t.type === 'expense' ? '支出' : '収入', catName(t.categoryId), t.fixedCostId ? '固定費' : ''];
     if (pr.shop) r.push(t.shop || '');
     r.push(t.item || '', t.amount, t.paymentMethod || '', t.memo || '');
     if (pr.addr) r.push(t.shopAddr || '');
@@ -3169,10 +3169,11 @@ function histCsv() {
   closeModal();
   toast(histFilteredList().length + '件をCSVで書き出しました');
 }
+const AI_FIXED_NOTE = '※データの「固定費」列に「固定費」とある行は、家賃・サブスクなど毎月ほぼ定額の自動引き落としです。行動・傾向の分析からは除外し、固定費として別枠で集計してください(「大きい出費」「使いすぎ」として扱わない)。';
 const AI_PROMPTS = {
-  total: 'この家計データを分析してください。1) 支出の構成比が大きいカテゴリ上位3つとその金額・割合 2) 目立つ支出や偏り 3) 改善余地の大きい点を3つ、根拠の数字とあわせて。推測は断定せず「可能性」として書いてください。最後に表形式で要点をまとめてください。',
-  saving: 'この家計データから節約の余地を探してください。1) 削減しやすい支出(コンビニ・外食・重複購入・少額の積み重ねなど)を具体的に 2) それぞれ月あたりの削減見込み額 3) 実行しやすい順に3つ提案。金額は円で、根拠となる行を示してください。',
-  budget: 'この家計データをもとに、来月のカテゴリ別予算案を作ってください。今月の実績を基準に、無理のない範囲で各カテゴリの上限額を提案し、表(カテゴリ/今月実績/来月案/理由)にまとめてください。特別なイベント予定は考慮しなくて構いません。',
+  total: 'この家計データを分析してください。1) 支出の構成比が大きいカテゴリ上位3つとその金額・割合 2) 目立つ支出や偏り 3) 改善余地の大きい点を3つ、根拠の数字とあわせて。推測は断定せず「可能性」として書いてください。最後に表形式で要点をまとめてください。固定費は別枠で示し、可変支出の分析と混ぜないでください。',
+  saving: 'この家計データから節約の余地を探してください。1) 削減しやすい支出(コンビニ・外食・重複購入・少額の積み重ねなど)を具体的に 2) それぞれ月あたりの削減見込み額 3) 実行しやすい順に3つ提案。金額は円で、根拠となる行を示してください。固定費は削減対象に含めず、可変支出だけを対象にしてください。',
+  budget: 'この家計データをもとに、来月のカテゴリ別予算案を作ってください。今月の実績を基準に、無理のない範囲で各カテゴリの上限額を提案し、表(カテゴリ/今月実績/来月案/理由)にまとめてください。特別なイベント予定は考慮しなくて構いません。固定費は毎月ほぼ一定として別枠に固定し、増減の提案は可変支出に対して行ってください。',
   action: `この家計データから、私の消費行動のパターンを幅広く読み取ってください。日付(曜日)・時刻・店舗名・住所・カテゴリ・金額・支払方法を使い、次の順で分析してください。
 1) 曜日×時間帯: 曜日ごと、および時間帯(朝5-10時/昼10-15時/夕15-19時/夜19-24時)ごとの支出額・件数・平均単価を表にし、平日と休日の差、支出が膨らむ曜日・時間帯とその理由の仮説。
 2) 食事の判定: 時刻から昼食・夕食・間食を推定し、外食/中食/自炊の比率と単価の違い。
@@ -3181,7 +3182,8 @@ const AI_PROMPTS = {
 5) 店舗・カテゴリの使い分け: スーパー/コンビニ/外食/ドラッグストアなどの役割分担と、時間帯・単価・頻度の違い。
 6) 習慣化している行動と、単発の支出を分けて整理。
 7) 行動を変えると効果が大きい点を、削減見込み額つきで3つ。
-時刻・住所・店舗名が空の行は「不明」として扱い、推測は断定せず「可能性」と根拠(該当する行)を示してください。最後に、曜日×時間帯の支出を1枚の表にまとめてください。`
+固定費(「固定費」列が「固定費」の行)は、曜日・時間帯・場所の行動分析から完全に除外し、可変支出だけで分析してください。固定費は「毎月の固定負担」として最後に別枠で一覧化するだけにしてください。
+時刻・住所・店舗名が空の行は「不明」として扱い、推測は断定せず「可能性」と根拠(該当する行)を示してください。最後に、曜日×時間帯の支出(可変支出のみ)を1枚の表にまとめてください。`
 };
 function aiText(kind) {
   const list = histFilteredList();
@@ -3195,13 +3197,15 @@ function aiText(kind) {
   const dates = list.map(t => t.date).sort();
   const LIMIT = 120;
   const pr = priv();
-  const cols = ['日付', '時刻', 'カテゴリ'];
+  const fixedList = list.filter(t => t.fixedCostId);
+  const fixedSum = fixedList.reduce((a, t) => a + t.amount, 0);
+  const cols = ['日付', '時刻', 'カテゴリ', '固定費'];
   if (pr.shop) cols.push('店舗');
   cols.push('商品', '金額', '支払');
   if (pr.addr) cols.push('住所');
   if (pr.tel) cols.push('電話');
   const rows = list.slice(0, LIMIT).map(t => {
-    const r = [t.date, t.time || '', catName(t.categoryId)];
+    const r = [t.date, t.time || '', catName(t.categoryId), t.fixedCostId ? '固定費' : ''];
     if (pr.shop) r.push(t.shop || '');
     r.push(t.item || '', t.amount, t.paymentMethod || '');
     if (pr.addr) r.push(t.shopAddr || '');
@@ -3210,10 +3214,11 @@ function aiText(kind) {
   });
   return `【家計簿データ】${histRangeLabel()} の記録 ${list.length}件` +
     (dates.length ? `(${dates[0]}〜${dates[dates.length - 1]})` : '') + '\n' +
-    `支出合計 ${exp.toLocaleString('ja-JP')}円 / 収入合計 ${inc.toLocaleString('ja-JP')}円\n` +
+    `支出合計 ${exp.toLocaleString('ja-JP')}円 / 収入合計 ${inc.toLocaleString('ja-JP')}円` +
+    (fixedSum ? `(うち固定費 ${fixedList.length}件 ${fixedSum.toLocaleString('ja-JP')}円 / 可変支出 ${(exp - fixedSum).toLocaleString('ja-JP')}円)` : '') + '\n' +
     (cats ? `カテゴリ別: ${cats}\n` : '') +
     '---\n' + cols.join(',') + '\n' + rows.join('\n') +
-    (list.length > LIMIT ? `\n…ほか${list.length - LIMIT}件` : '') + '\n---\n' + AI_PROMPTS[kindKey];
+    (list.length > LIMIT ? `\n…ほか${list.length - LIMIT}件` : '') + '\n---\n' + AI_FIXED_NOTE + '\n' + AI_PROMPTS[kindKey];
 }
 function openAiShare() {
   const list = histFilteredList();
@@ -3237,7 +3242,7 @@ function openAiShare() {
     <div class="row mt"><button class="btn sub" onclick="closeModal()">閉じる</button>
       <button class="btn primary" onclick="aiShare()">共有する</button></div>
     <button class="btn sub block mt" onclick="aiCopy()">テキストをコピー</button>
-    <div class="hint mt">共有先でChatGPTやGeminiを選ぶと、そのまま分析を依頼できます。住所・電話番号は初期状態では含めません(チェックで追加)。共有先での扱いはご確認ください。</div>`);
+    <div class="hint mt">固定費(家賃・サブスク等)は「固定費」列で区別して送るので、行動分析のノイズになりません。共有先でChatGPTやGeminiを選ぶと、そのまま分析を依頼できます。住所・電話番号は初期状態では含めません(チェックで追加)。共有先での扱いはご確認ください。</div>`);
 }
 async function aiKindChanged() {
   const k = (document.getElementById('ai-kind') || {}).value || 'total';
