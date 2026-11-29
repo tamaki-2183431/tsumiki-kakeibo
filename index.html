@@ -1175,7 +1175,7 @@ async function loadAll() {
 const activeAsset = () => S.currencies.find(c => c.enabled) || null;
 const catName = id => (S.categories.find(c => c.id === id) || {}).name || '未分類';
 
-/* --- 未購入金額(有効通貨) --- */
+/* --- 未購入の合計(有効通貨) --- */
 function pendingReserves() {
   const a = activeAsset();
   if (!a) return [];
@@ -1309,7 +1309,7 @@ function renderHome() {
         <svg viewBox="0 0 24 24"><path d="M13 5l6 6L9 21H3v-6z"/><path d="M11 7l6 6"/></svg>
         手入力で登録<span class="s">金額だけでもOK</span></button>
     </div>
-    <div class="hint" style="margin-top:10px">${am ? '支出を登録すると、同額が自動で「未購入金額」に積み上がります。暗号資産の購入記録は<b>「資産」タブ</b>から行えます。' : '支出・収入を記録できます。あとからつみたて機能を有効にすると、支出が自動で資産のつみたてに変わります(設定から切り替え)。'}</div>
+    <div class="hint" style="margin-top:10px">${am ? '支出を登録すると、同額が自動で「未購入の合計」に積み上がります。暗号資産の購入記録は<b>「資産」タブ</b>から行えます。' : '支出・収入を記録できます。あとからつみたて機能を有効にすると、支出が自動で資産のつみたてに変わります(設定から切り替え)。'}</div>
   </div>
 
   <div class="card">
@@ -1520,7 +1520,7 @@ function renderHelp() {
     <h2>基本の流れ</h2>
     <div class="steps">
       <div class="st"><div><div class="b">支出・収入を登録する</div><div class="d">ホームの大きいボタンから。レシート撮影・TSV貼り付け・手入力のどれでも。</div></div></div>
-      ${am ? `<div class="st"><div><div class="b">つみたてが自動で増える</div><div class="d">支出を登録すると、同額が「未購入金額」に加算されます。修正・削除にも自動で追従します。</div></div></div>
+      ${am ? `<div class="st"><div><div class="b">つみたてが自動で増える</div><div class="d">支出を登録すると、同額が「未購入の合計」に加算されます。修正・削除にも自動で追従します。</div></div></div>
       <div class="st"><div><div class="b">好きなときに購入する</div><div class="d">資産タブの「購入準備」で数量を自動計算 → 取引所のアプリで手動発注 → 約定したら購入履歴に登録。</div></div></div>
       <div class="st"><div><div class="b">売却と損益を確認する</div><div class="d">資産タブの「売却」で目標価格と元本回収数量を計算。売却履歴を登録すると実現損益が分かります。</div></div></div>` : `<div class="st"><div><div class="b">月単位で振り返る</div><div class="d">家計簿タブの「集計」でカテゴリ別の内訳や月ごとのグラフを確認できます。</div></div></div>`}
     </div>
@@ -1553,9 +1553,9 @@ function renderHelp() {
     <h2>つみたて・購入・売却(資産タブ)</h2>
     <div class="steps">
       <div class="st"><div><div class="b">価格は自動更新</div><div class="d">約1分ごとに公開APIから取得します。主な取得元はGMOコインの公開APIで、取れない環境ではbitbankの公開APIに自動で切り替わります(表示価格に手数料等は含まれません)。</div></div></div>
-      <div class="st"><div><div class="b">「購入準備」で数量をコピー</div><div class="d">未購入金額と最新価格から、最小注文単位に合わせた購入数量を自動計算します。レートを手で変えた場合は、価格が更新されても上書きされません(リセットで戻せます)。</div></div></div>
+      <div class="st"><div><div class="b">「購入準備」で数量をコピー</div><div class="d">未購入の合計と最新価格から、最小注文単位に合わせた購入数量を自動計算します。レートを手で変えた場合は、価格が更新されても上書きされません(リセットで戻せます)。</div></div></div>
       <div class="st"><div><div class="b">取引所のアプリで手動発注</div><div class="d">コピーした数量とレートを取引所の注文画面に入力して注文します。このアプリが注文を出すことはありません。</div></div></div>
-      <div class="st"><div><div class="b">約定したら購入履歴に登録</div><div class="d">実際の約定価格・数量を入力。未購入金額が減り、保有数量が増えます。</div></div></div>
+      <div class="st"><div><div class="b">約定したら購入履歴に登録</div><div class="d">実際の約定価格・数量を入力。未購入の合計が減り、保有数量が増えます。</div></div></div>
       <div class="st"><div><div class="b">売却は目標価格を確認</div><div class="d">上昇率を変えると元本回収に必要な数量が自動計算されます。売却後は履歴を登録すると実現損益(FIFO)が記録されます。</div></div></div>
     </div>
     <div class="notebox">自動売買・自動約定判定は行いません。取引所での操作と、約定後の履歴登録は手動です。</div>
@@ -1764,7 +1764,7 @@ function ledgerEntryHtml() {
     <button class="btn primary block mt" onclick="saveTx()">登録する</button>
     <button class="btn sub block mt" id="ocr-btn" onclick="ocrStart()">レシートを読み取る(支出のみ)</button>
     <button class="btn sub block mt" onclick="openTsvModal()">TSVを貼り付けて登録</button>
-    ${assetModeOn() ? '<div class="notebox">支出を登録すると、同額が自動的に資産の「未購入金額」として積み上がります。</div>' : ''}
+    ${assetModeOn() ? '<div class="notebox">支出を登録すると、同額が自動的に資産の「未購入の合計」として積み上がります。</div>' : ''}
   </div>
   <div class="card">
     <h2>今月の記録 ${hbtn('qa-history')}</h2>
@@ -1839,7 +1839,7 @@ async function saveTx(ocrFill = null) {
   }
   await loadAll();
   if (ocrFill) ocrFill(tx);
-  toast(type === 'expense' ? (assetModeOn() ? '支出を登録しました(未購入金額に加算)' : '支出を登録しました') : '収入を登録しました');
+  toast(type === 'expense' ? (assetModeOn() ? '支出を登録しました(未購入の合計に加算)' : '支出を登録しました') : '収入を登録しました');
   renderLedger(); updateMiniPrice();
 }
 function editTx(id) {
@@ -1889,7 +1889,7 @@ async function applyTx(id) {
 }
 function confirmDeleteTx(id) {
   const body = assetModeOn()
-    ? 'この記録を削除します。支出の場合は未購入金額からも取り除かれます。よろしいですか?'
+    ? 'この記録を削除します。支出の場合は未購入の合計からも取り除かれます。よろしいですか?'
     : 'この記録を削除します。よろしいですか?';
   confirmModal('記録を削除', body, '削除する', async () => {
     const found = S.txs.find(x => x.id === id);
@@ -2222,7 +2222,7 @@ async function tsvSaveAll(includeDup) {
   }
   window._tsvRows = null;
   await loadAll();
-  toast(`${rows.length}件の支出を登録しました${assetModeOn() ? '(未購入金額に加算)' : ''}`);
+  toast(`${rows.length}件の支出を登録しました${assetModeOn() ? '(未購入の合計に加算)' : ''}`);
   closeModal(); renderTab(currentTab); updateMiniPrice();
 }
 
@@ -4224,7 +4224,7 @@ function renderXrpHist() {
 function editPurchase(id) {
   const p = S.purchases.find(x => x.id === id);
   if (!p) return;
-  confirmModal('購入履歴の削除', 'この購入履歴を削除します。紐づいた支出は再び未購入金額に戻ります。よろしいですか?', '削除する', async () => {
+  confirmModal('購入履歴の削除', 'この購入履歴を削除します。紐づいた支出は再び未購入の合計に戻ります。よろしいですか?', '削除する', async () => {
     for (const r of S.reserves.filter(r => r.purchaseId === id)) await idbDel('reserves', r.id);
     const txIds = new Set((p.reserveAlloc || []).map(l => l.txId));
     for (const txId of txIds) {
@@ -4232,7 +4232,7 @@ function editPurchase(id) {
       if (tx) await idbPut('reserves', { id: uid(), txId, assetId: p.assetId, amount: tx.amount, status: 'pending', createdAt: tx.date });
     }
     await idbDel('purchases', id);
-    await loadAll(); toast('削除しました(未購入金額へ戻しました)'); closeModal(); renderTab(currentTab);
+    await loadAll(); toast('削除しました(未購入の合計へ戻しました)'); closeModal(); renderTab(currentTab);
   }, true);
 }
 function editSale(id) {
