@@ -3554,7 +3554,7 @@ function renderAsset() {
       </div>
     </div>
     <details class="xa-chart">
-      <summary><span>日足チャート${buys.length ? '<em>点線=買い注文</em>' : ''}</span>
+      <summary><span>日足チャート${(buys.length || (S.sellOrders || []).some(o => (o.status || 'open') === 'open')) ? '<em>点線=買い注文(赤) / 売り注文(金)</em>' : ''}</span>
         <span class="xa-ts">${pc.ts ? fmtDateTime(pc.ts).slice(5) + ' 更新' : ''}</span>
         <button class="xa-ref" onclick="event.preventDefault();fetchPriceOnce()" aria-label="価格を更新">${XA_REFRESH}</button>
         <span class="xa-hb" onclick="event.stopPropagation()">${hbtn('qa-price')}</span>
@@ -3706,9 +3706,13 @@ function xrpChartHtml(a) {
 function chartSvg(a, candles) {
   const W = 320, H = 122, L = 4, R = 54, T = 10, B = 16;
   const dec = Number(a && a.priceDecimals) >= 0 ? Number(a.priceDecimals) : 2;
-  const orders = (S.purchaseOrders || []).filter(o => (o.status || 'open') === 'open').map(o => Number(o.rate) || 0).filter(Boolean).sort((x, y) => y - x);
+  const openRates = list => (list || []).filter(o => (o.status || 'open') === 'open')
+    .map(o => Number(o.rate != null ? o.rate : (o.targetRate != null ? o.targetRate : o.price)) || 0)
+    .filter(r => r > 0);
+  const orders = openRates(S.purchaseOrders).sort((x, y) => y - x);
+  const sells = openRates(S.sellOrders).sort((x, y) => y - x);
   const vals = [];
-  candles.forEach(k => { vals.push(k.h, k.l); }); orders.forEach(r => vals.push(r));
+  candles.forEach(k => { vals.push(k.h, k.l); }); orders.forEach(r => vals.push(r)); sells.forEach(r => vals.push(r));
   let mn = Math.min.apply(null, vals), mx = Math.max.apply(null, vals);
   const gap = (mx - mn) || Math.max(1, mx * 0.02);
   mn -= gap * 0.08; mx += gap * 0.08;
@@ -3723,23 +3727,32 @@ function chartSvg(a, candles) {
     return `<line x1="${x}" x2="${x}" y1="${Y(k.h).toFixed(1)}" y2="${Y(k.l).toFixed(1)}" stroke="${col}" stroke-width="1"/>` +
       `<rect x="${(X(i) - bw / 2).toFixed(1)}" y="${top.toFixed(1)}" width="${bw.toFixed(1)}" height="${hgt.toFixed(1)}" fill="${col}" rx=".5"/>`;
   }).join('');
-  // 同額の注文は1本にまとめる
-  const cnt = new Map();
-  orders.forEach(r => cnt.set(r, (cnt.get(r) || 0) + 1));
-  const uniq = [...cnt.entries()].map(e => ({ r: Number(e[0]), n: e[1] })).sort((x, y) => y.r - x.r);
-  const lines = uniq.map(o => ({ y: Y(o.r), txt: '買 ' + o.r.toFixed(dec) + (o.n > 1 ? ' ×' + o.n : '') }))
-    .filter(o => o.y >= T - 1 && o.y <= H - B + 1);
-  // 近接時はラベルを縦にずらし、実価格の線とラベルを細い縦線で結ぶ
-  let prev = -99;
-  lines.forEach(o => { o.ly = Math.max(o.y + 3, prev + 9.5); prev = o.ly; });
-  const over = lines.length ? lines[lines.length - 1].ly - (H - B + 2) : 0;
-  if (over > 0) lines.forEach(o => { o.ly -= over; });
-  const oLines = lines.map(o =>
-    `<line x1="${L}" x2="${W - R}" y1="${o.y.toFixed(1)}" y2="${o.y.toFixed(1)}" stroke="var(--spend)" stroke-width="1" stroke-dasharray="4 3"/>`
-  ).join('') + lines.map(o =>
-    (Math.abs(o.ly - (o.y + 3)) > 0.8 ? `<line x1="${W - R + 2}" x2="${W - R + 2}" y1="${o.y.toFixed(1)}" y2="${(o.ly - 2.5).toFixed(1)}" stroke="var(--spend)" stroke-width=".8" opacity=".75"/>` : '') +
-    `<text x="${W - 1}" y="${o.ly.toFixed(1)}" font-size="8.5" text-anchor="end" fill="var(--spend)">${o.txt}</text>`
-  ).join('');
+  const mkLines = (arr, color, pre, dir) => {
+    const cnt = new Map();
+    arr.forEach(r => cnt.set(r, (cnt.get(r) || 0) + 1));
+    const uniq = [...cnt.entries()].map(e => ({ r: Number(e[0]), n: e[1] })).sort((x, y) => y.r - x.r);
+    const lines = uniq.map(o => ({ y: Y(o.r), txt: pre + ' ' + o.r.toFixed(dec) + (o.n > 1 ? ' ×' + o.n : '') }))
+      .filter(o => o.y >= T - 1 && o.y <= H - B + 1);
+    let prev = dir === 'up' ? H + 99 : -99;
+    lines.forEach(o => { o.ly = dir === 'up' ? Math.min(o.y - 3, prev - 10) : Math.max(o.y + 3, prev + 10); prev = o.ly; });
+    if (lines.length) {
+      if (dir === 'up') {
+        const top = Math.min.apply(null, lines.map(o => o.ly));
+        if (top < T + 7) lines.forEach(o => { o.ly += (T + 7 - top); });
+      } else {
+        const bot = Math.max.apply(null, lines.map(o => o.ly));
+        if (bot > H - B + 2) lines.forEach(o => { o.ly -= (bot - (H - B + 2)); });
+      }
+    }
+    return lines.map(o => `<line x1="${L}" x2="${W - R}" y1="${o.y.toFixed(1)}" y2="${o.y.toFixed(1)}" stroke="${color}" stroke-width="1" stroke-dasharray="4 3"/>`).join('') +
+      lines.map(o => {
+        const near = Math.abs(o.ly - (o.y + (dir === 'up' ? -3 : 3))) > 0.8;
+        const ly2 = dir === 'up' ? o.ly + 2.5 : o.ly - 2.5;
+        return (near ? `<line x1="${W - R + 2}" x2="${W - R + 2}" y1="${o.y.toFixed(1)}" y2="${ly2.toFixed(1)}" stroke="${color}" stroke-width=".8" opacity=".75"/>` : '') +
+          `<text x="${W - 1}" y="${o.ly.toFixed(1)}" font-size="8.5" text-anchor="end" fill="${color}">${o.txt}</text>`;
+      }).join('');
+  };
+  const oLines = mkLines(orders, 'var(--spend)', '買', 'down') + mkLines(sells, '#c8923a', '売', 'up');
   const fmtD = ms => { const d = new Date(ms); return (d.getMonth() + 1) + '/' + d.getDate(); };
   return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="XRP日足ローソク足チャート">
     ${bars}
