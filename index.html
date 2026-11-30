@@ -3709,8 +3709,18 @@ function chartSvg(a, candles) {
   const openRates = list => (list || []).filter(o => (o.status || 'open') === 'open')
     .map(o => Number(o.rate != null ? o.rate : (o.targetRate != null ? o.targetRate : o.price)) || 0)
     .filter(r => r > 0);
-  const orders = openRates(S.purchaseOrders).sort((x, y) => y - x);
-  const sells = openRates(S.sellOrders).sort((x, y) => y - x);
+  const allBuy = openRates(S.purchaseOrders);
+  const allSell = openRates(S.sellOrders);
+  const cLo = Math.min.apply(null, candles.map(k => k.l));
+  const cHi = Math.max.apply(null, candles.map(k => k.h));
+  const pcNow = (S.priceCache || {})[a && a.id] || {};
+  const cur = Number(pcNow.last) || 0;
+  const cgap = Math.max(cHi - cLo, cHi * 0.01);
+  const band = Math.max(cgap * 0.30, cur ? cur * 0.015 : 0);
+  const lo = cLo - band, hi = cHi + band;
+  const orders = allBuy.filter(r => r >= lo && r <= hi).sort((x, y) => y - x);
+  const sells = allSell.filter(r => r >= lo && r <= hi).sort((x, y) => y - x);
+  const hidden = (allBuy.length - orders.length) + (allSell.length - sells.length);
   const vals = [];
   candles.forEach(k => { vals.push(k.h, k.l); }); orders.forEach(r => vals.push(r)); sells.forEach(r => vals.push(r));
   let mn = Math.min.apply(null, vals), mx = Math.max.apply(null, vals);
@@ -3753,10 +3763,12 @@ function chartSvg(a, candles) {
       }).join('');
   };
   const oLines = mkLines(orders, 'var(--spend)', '買', 'down') + mkLines(sells, '#c8923a', '売', 'up');
+  const hiddenNote = hidden > 0 ? `<text x="${L}" y="${(T - 2)}" font-size="7.5" fill="var(--faint)">遠い注文${hidden}件は非表示</text>` : '';
   const fmtD = ms => { const d = new Date(ms); return (d.getMonth() + 1) + '/' + d.getDate(); };
   return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="XRP日足ローソク足チャート">
     ${bars}
     ${oLines}
+    ${hiddenNote}
     <text x="${W - 2}" y="${(T - 2)}" font-size="8.5" text-anchor="end" fill="var(--sub)">${Number(mx).toFixed(dec)}</text>
     <text x="${W - 2}" y="${(H - B + 9)}" font-size="8.5" text-anchor="end" fill="var(--sub)">${Number(mn).toFixed(dec)}</text>
     <text x="${L}" y="${H - 3}" font-size="8.5" fill="var(--sub)">${fmtD(candles[0].t)}</text>
