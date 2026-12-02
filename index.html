@@ -93,6 +93,16 @@ nav.tabbar button.on{color:var(--asset);font-weight:700}
 .mapbtn{display:inline-flex;align-items:center;gap:3px;vertical-align:-2px;color:var(--asset);text-decoration:none;margin-left:5px}
 .mapbtn svg{width:14px;height:14px;flex-shrink:0}
 .mapbtn span{font-size:11px;font-weight:700}
+.cphead{display:flex;justify-content:flex-end;margin:-6px 0 8px}
+.cpnote{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--sub);background:rgba(30,110,92,.07);border:1px solid rgba(30,110,92,.18);border-radius:9px;padding:7px 9px;margin:0 0 9px;line-height:1.35}
+.cpnote b{color:var(--asset);font-weight:700}
+.cpnote button{margin-left:auto;flex-shrink:0;font-size:11px;font-weight:700;color:var(--asset);background:none;border:0;padding:2px 4px;min-height:0;height:auto;width:auto;text-decoration:underline}
+.cpchips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 2px}
+.cpchip{font-size:11.5px;padding:5px 9px;border-radius:999px;border:1px solid var(--line2);background:var(--bg);color:var(--sub);width:auto;height:auto;min-height:0;box-shadow:none}
+.cpchip.on{background:var(--asset);border-color:var(--asset);color:#fff}
+.cplist{max-height:44vh;overflow:auto;margin-top:6px;border-top:1px solid var(--line2)}
+.cplist .lrow .mid{min-width:0}
+.cplist .lrow .mid .d{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .chartbox{margin-top:10px;border-top:1px solid var(--line2);padding-top:9px}
 .chhead{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:3px}
 .chhead b{font-size:12px}
@@ -1810,6 +1820,8 @@ function ledgerEntryHtml() {
   return `
   <div class="card">
     <h2>収入・支出を記録 ${hbtn('qa-entry')}</h2>
+    <div class="cphead"><button class="btn sub sm" onclick="openCopyPicker()">履歴から複製</button></div>
+    <div id="cp-banner"></div>
     <div class="seg" id="tx-type-seg">
       <button id="seg-exp" class="on" onclick="setTxType('expense')">支出</button>
       <button id="seg-inc" onclick="setTxType('income')">収入</button>
@@ -1852,6 +1864,102 @@ function ledgerEntryHtml() {
     <h2>今月の記録 ${hbtn('qa-history')}</h2>
     <div id="recent-tx">${recentTxHtml(recent)}</div>
   </div>`;
+}
+function cpSortedTxs() {
+  return S.txs.slice().sort((a, b) => String(b.date + (b.time || '')).localeCompare(String(a.date + (a.time || ''))));
+}
+function cpDaysAgo(n) {
+  const d = new Date(); d.setDate(d.getDate() - n);
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+function cpTopShops(limit) {
+  const m = {};
+  S.txs.forEach(t => { if (t.type === 'expense' && t.shop && !t.fixedCostId) m[t.shop] = (m[t.shop] || 0) + 1; });
+  return Object.keys(m).sort((a, b) => m[b] - m[a]).slice(0, limit);
+}
+function openCopyPicker() {
+  window._cpShop = '';
+  const chips = cpTopShops(5);
+  openModal(`<h2>履歴から複製</h2>
+    <div class="hint" style="margin:-4px 0 8px">選ぶと入力欄に反映します。日付は今日、時刻は空になります。</div>
+    <input type="text" id="cp-q" placeholder="店舗名・商品名・メモで検索" oninput="cpRender()">
+    ${chips.length ? `<div class="cpchips" id="cp-chips">${chips.map(n => `<button class="cpchip" data-shop="${esc(n)}" onclick="cpShop(this.dataset.shop)">${esc(n)}</button>`).join('')}</div>` : ''}
+    <div id="cp-list" class="cplist"></div>`);
+  cpRender();
+}
+function cpShop(name) {
+  window._cpShop = window._cpShop === name ? '' : name;
+  cpRender();
+}
+function cpMatch(t, q) {
+  if (!q) return true;
+  const hay = [catName(t.categoryId), t.shop, t.item, t.memo, t.shopAddr, t.paymentMethod].filter(Boolean).join(' ').toLowerCase();
+  return hay.indexOf(q.toLowerCase()) >= 0;
+}
+function cpRender() {
+  const q = ((document.getElementById('cp-q') || {}).value || '').trim();
+  const shop = window._cpShop || '';
+  const listEl = document.getElementById('cp-list');
+  if (!listEl) return;
+  Array.prototype.forEach.call(document.querySelectorAll('#cp-chips .cpchip'), b => b.classList.toggle('on', b.dataset.shop === shop));
+  const all = cpSortedTxs();
+  let rows = all.filter(t => t.date >= cpDaysAgo(30) && cpMatch(t, q) && (!shop || t.shop === shop));
+  let label = '直近30日';
+  if (rows.length < 3 && !q && !shop) {
+    rows = all.filter(t => t.date >= cpDaysAgo(90));
+    label = '直近90日';
+  }
+  if (rows.length === 0) { listEl.innerHTML = '<div class="hint" style="padding:10px 2px">該当する記録がありません。</div>'; return; }
+  listEl.innerHTML = `<div class="hint" style="padding:6px 2px 2px">${label}・${rows.length}件</div>` + rows.slice(0, 60).map(t => {
+    const isExp = t.type === 'expense';
+    return `<div class="lrow tap" onclick="cpPick('${t.id}')">
+      <div class="ico ${isExp ? 'exp' : 'inc'}">${isExp ? '支' : '収'}</div>
+      <div class="mid"><div class="t">${esc(catName(t.categoryId))}${t.shop ? '・' + esc(t.shop) : ''}${t.fixedCostId ? ' <span class="pill fb">固定費</span>' : ''}</div>
+      <div class="d">${esc(t.date)}${t.item ? ' ・ ' + esc(t.item) : ''}${t.paymentMethod ? '・' + esc(t.paymentMethod) : ''}</div></div>
+      <div class="amt ${isExp ? 'spend' : 'income'}">${isExp ? '' : '+'}${fmtYen(t.amount)}</div>
+    </div>`;
+  }).join('');
+}
+function cpFillFields(t) {
+  setTxType(t.type);
+  const set = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
+  set('tx-date', todayStr());
+  set('tx-time', '');
+  set('tx-category', t.categoryId);
+  set('tx-memo', t.memo || '');
+  if (t.type === 'expense') {
+    set('tx-pay', t.paymentMethod || PAY_METHODS[0]);
+    set('tx-shop', t.shop || '');
+    set('tx-item', t.item || '');
+    set('tx-addr', t.shopAddr || '');
+    set('tx-tel', t.shopTel || '');
+  }
+  const am = document.getElementById('tx-amount');
+  if (am) am.value = t.amount;
+  updateCatSuggest();
+}
+function cpPick(id) {
+  const t = S.txs.find(x => x.id === id);
+  if (!t) return;
+  closeModal();
+  if (typeof S.ledgerTab !== 'undefined' && S.ledgerTab !== 'entry') { S.ledgerTab = 'entry'; renderLedger(); }
+  cpFillFields(t);
+  const bn = document.getElementById('cp-banner');
+  if (bn) bn.innerHTML = `<div class="cpnote">${esc(t.date)}の記録から複製中 <b>${esc(catName(t.categoryId))}${t.shop ? '・' + esc(t.shop) : ''}</b><button onclick="cpClear()">解除</button></div>`;
+  const am = document.getElementById('tx-amount');
+  if (am) { am.focus(); am.select(); am.scrollIntoView({ block: 'center' }); }
+  toast('日付を今日にして複製しました。金額を確認してください');
+}
+function cpClear() {
+  const bn = document.getElementById('cp-banner');
+  if (bn) bn.innerHTML = '';
+}
+function copyFromDetail(id) {
+  closeModal();
+  if (typeof S.ledgerTab !== 'undefined' && S.ledgerTab !== 'entry') S.ledgerTab = 'entry';
+  go('ledger');
+  renderLedger();
+  cpPick(id);
 }
 const MAP_PIN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a7 7 0 0 0-7 7c0 5.25 7 13 7 13s7-7.75 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/></svg>';
 function coinGainText(gain, rate, code) {
@@ -3431,6 +3539,7 @@ function openTxDetail(id) {
     ${(() => { const k = dupKeyOf(t); const g = dupGroups().find(x => dupKeyOf(x[0]) === k); return g ? `<div class="dupnotice"><div><b>重複の疑いがあります</b><span>同じ日付・金額・店舗の記録が ${g.length}件あります。二重登録でなければ外せます。</span></div><button class="btn sm sub" onclick="markNotDup('${esc(k)}')">重複ではありません</button></div>` : ''; })()}
     <div class="row mt"><button class="btn sub" onclick="closeModal()">閉じる</button>
       <button class="btn primary" onclick="editTx('${t.id}')">編集</button></div>
+    <button class="btn sub block mt" onclick="copyFromDetail('${t.id}')">この記録を複製</button>
     <button class="btn danger block mt" onclick="confirmDeleteTx('${t.id}')">この記録を削除</button>`);
 }
 function histBuyHtml() {
