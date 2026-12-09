@@ -354,6 +354,8 @@ header.app .hdr-help:active{opacity:.7}
 .bsub{font-size:11px;color:var(--sub);margin-top:4px}
 .bsub b.over{color:var(--danger)}
 .binput{display:flex;align-items:center;gap:10px;padding:5px 0;border-bottom:1px solid var(--surface2)}
+.bavgrow{display:flex;align-items:center;gap:8px;margin:0 0 10px;flex-wrap:wrap}
+.bavgrow .btn{width:auto;min-height:0;height:auto;padding:7px 11px}
 .binput span{flex:1;font-size:13px}
 .binput input{width:120px;text-align:right}
 .chips{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}
@@ -781,13 +783,6 @@ div.errskip{display:none}
 .qalinks .qalt{font-size:10.5px;font-weight:700;color:var(--faint)}
 .qabtn{font-size:11px;font-weight:700;color:#1e6e5c;background:var(--surface2);border:1px solid var(--line2);border-radius:999px;padding:5px 11px;line-height:1.3}
 .qabtn:active{background:#e3efe9}
-</style>
-<style>
-/* 今日の支出カード: 内訳アコーディオン */
-.tdacc{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;margin-top:10px;padding:10px 12px;border:1px solid rgba(127,127,127,.35);border-radius:10px;background:transparent;color:inherit;font-size:13px;font-weight:700;cursor:pointer;-webkit-tap-highlight-color:transparent}
-.tdacc:active{opacity:.7}
-.tdacc-c{font-size:12px;opacity:.75}
-.tdbreak{margin-top:8px}
 </style>
 </head>
 <body>
@@ -1454,23 +1449,9 @@ function todaySpendCardHtml() {
     <h2>今日の支出 <span class="tag">${Number(today.slice(5, 7))}/${Number(today.slice(8, 10))}(${wd})</span></h2>
     <div class="tdamt">${fmtYen(exp)}<small>${exps.length}件${inc > 0 ? ' ・ 収入 +' + fmtYen(inc) : ''}</small></div>
     <div class="tdmeta"><span class="${diff > 0 ? 'up' : diff < 0 ? 'down' : ''}">${dTxt}</span><span>昨日 <b>${fmtYen(yexp)}</b></span><span>今月平均 <b>${fmtYen(avg)}</b>/日</span></div>
-    <button type="button" class="tdacc" aria-expanded="false" aria-controls="tdBreak" onclick="event.stopPropagation();toggleTdBreak(this)">
-      <span>今日の内訳（${exps.length}件）</span><span class="tdacc-c" aria-hidden="true">▾</span>
-    </button>
-    <div id="tdBreak" class="tdbreak" hidden>
-      ${rows}
-      <div class="hint" style="margin-top:8px">タップすると今日の内訳(1件ずつ)を確認できます。</div>
-    </div>
+    ${rows}
+    <div class="hint" style="margin-top:8px">タップすると今日の内訳(1件ずつ)を確認できます。</div>
   </div>`;
-}
-function toggleTdBreak(btn) {
-  const body = document.getElementById('tdBreak');
-  if (!body) return;
-  const willOpen = body.hasAttribute('hidden');
-  if (willOpen) body.removeAttribute('hidden'); else body.setAttribute('hidden', '');
-  btn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
-  const mark = btn.querySelector('.tdacc-c');
-  if (mark) mark.textContent = willOpen ? '▴' : '▾';
 }
 function renderHome() {
   const ym = nowYm();
@@ -2862,10 +2843,37 @@ function openBudgetModal() {
   const cats = S.categories.filter(c => c.type !== 'income');
   openModal(`<h2>カテゴリ予算(月額)</h2>
     <div class="hint" style="margin-bottom:8px">1ヶ月の上限額。空欄または0は「予算なし」です。</div>
+    <div class="bavgrow"><button class="btn sub sm" onclick="fillBudgetAverages()">過去の平均を入れる</button><span class="hint">直近6ヶ月の平均</span></div>
     ${cats.map(c => `<div class="binput"><span>${esc(c.name)}</span>
       <input type="number" inputmode="numeric" min="0" step="500" data-cat="${c.id}" value="${cur[c.id] || ''}" placeholder="0"></div>`).join('')}
     <div class="row mt"><button class="btn sub" onclick="closeModal()">キャンセル</button>
     <button class="btn primary" onclick="applyBudgets()">保存</button></div>`);
+}
+function budgetAverages(monthsBack) {
+  const n = monthsBack || 6;
+  const out = {}, cnt = {};
+  let ym = nowYm();
+  const spans = [];
+  for (let i = 1; i <= n; i++) spans.push(anYmShift(ym, -i));
+  S.txs.forEach(t => {
+    if (t.type !== 'expense' || !t.categoryId) return;
+    const m = (t.date || '').slice(0, 7);
+    if (spans.indexOf(m) < 0) return;
+    out[t.categoryId] = (out[t.categoryId] || 0) + t.amount;
+  });
+  const res = {};
+  Object.keys(out).forEach(k => { res[k] = Math.round(out[k] / n / 100) * 100; });
+  return res;
+}
+function fillBudgetAverages() {
+  const avg = budgetAverages(6);
+  let filled = 0;
+  document.querySelectorAll('.binput input[data-cat]').forEach(inp => {
+    const v = avg[inp.dataset.cat] || 0;
+    inp.value = v > 0 ? v : '';
+    if (v > 0) filled++;
+  });
+  toast(filled ? `直近6ヶ月の平均を入力しました(${filled}件)` : '過去6ヶ月の支出がありません');
 }
 function applyBudgets() {
   const map = {};
