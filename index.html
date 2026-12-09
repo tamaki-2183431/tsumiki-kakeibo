@@ -784,6 +784,13 @@ div.errskip{display:none}
 .qabtn{font-size:11px;font-weight:700;color:#1e6e5c;background:var(--surface2);border:1px solid var(--line2);border-radius:999px;padding:5px 11px;line-height:1.3}
 .qabtn:active{background:#e3efe9}
 </style>
+<style>
+/* 今日の支出カード: 内訳アコーディオン */
+.tdacc{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;margin-top:10px;padding:10px 12px;border:1px solid rgba(127,127,127,.35);border-radius:10px;background:transparent;color:inherit;font-size:13px;font-weight:700;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.tdacc:active{opacity:.7}
+.tdacc-c{font-size:12px;opacity:.75}
+.tdbreak{margin-top:8px}
+</style>
 </head>
 <body>
 <div id="splash" aria-hidden="true"><div class="splash-logo"><svg xmlns="http://www.w3.org/2000/svg" viewBox="2 2 103.12 28" overflow="visible"><style>
@@ -1449,9 +1456,23 @@ function todaySpendCardHtml() {
     <h2>今日の支出 <span class="tag">${Number(today.slice(5, 7))}/${Number(today.slice(8, 10))}(${wd})</span></h2>
     <div class="tdamt">${fmtYen(exp)}<small>${exps.length}件${inc > 0 ? ' ・ 収入 +' + fmtYen(inc) : ''}</small></div>
     <div class="tdmeta"><span class="${diff > 0 ? 'up' : diff < 0 ? 'down' : ''}">${dTxt}</span><span>昨日 <b>${fmtYen(yexp)}</b></span><span>今月平均 <b>${fmtYen(avg)}</b>/日</span></div>
-    ${rows}
-    <div class="hint" style="margin-top:8px">タップすると今日の内訳(1件ずつ)を確認できます。</div>
+    <button type="button" class="tdacc" aria-expanded="false" aria-controls="tdBreak" onclick="event.stopPropagation();toggleTdBreak(this)">
+      <span>今日の内訳（${exps.length}件）</span><span class="tdacc-c" aria-hidden="true">▾</span>
+    </button>
+    <div id="tdBreak" class="tdbreak" hidden>
+      ${rows}
+      <div class="hint" style="margin-top:8px">タップすると今日の内訳(1件ずつ)を確認できます。</div>
+    </div>
   </div>`;
+}
+function toggleTdBreak(btn) {
+  const body = document.getElementById('tdBreak');
+  if (!body) return;
+  const willOpen = body.hasAttribute('hidden');
+  if (willOpen) body.removeAttribute('hidden'); else body.setAttribute('hidden', '');
+  btn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+  const mark = btn.querySelector('.tdacc-c');
+  if (mark) mark.textContent = willOpen ? '▴' : '▾';
 }
 function renderHome() {
   const ym = nowYm();
@@ -2851,7 +2872,7 @@ function openBudgetModal() {
 }
 function budgetAverages(monthsBack) {
   const n = monthsBack || 6;
-  const out = {}, cnt = {};
+  const out = {}, withData = {};
   let ym = nowYm();
   const spans = [];
   for (let i = 1; i <= n; i++) spans.push(anYmShift(ym, -i));
@@ -2859,10 +2880,12 @@ function budgetAverages(monthsBack) {
     if (t.type !== 'expense' || !t.categoryId) return;
     const m = (t.date || '').slice(0, 7);
     if (spans.indexOf(m) < 0) return;
+    withData[m] = true;
     out[t.categoryId] = (out[t.categoryId] || 0) + t.amount;
   });
+  const div = Math.max(1, Object.keys(withData).length);
   const res = {};
-  Object.keys(out).forEach(k => { res[k] = Math.round(out[k] / n / 100) * 100; });
+  Object.keys(out).forEach(k => { res[k] = Math.round(out[k] / div / 100) * 100; });
   return res;
 }
 function fillBudgetAverages() {
@@ -2873,7 +2896,14 @@ function fillBudgetAverages() {
     inp.value = v > 0 ? v : '';
     if (v > 0) filled++;
   });
-  toast(filled ? `直近6ヶ月の平均を入力しました(${filled}件)` : '過去6ヶ月の支出がありません');
+  const div = Math.max(1, (function () {
+    let ym = nowYm(), spans = [];
+    for (let i = 1; i <= 6; i++) spans.push(anYmShift(ym, -i));
+    const set = {};
+    S.txs.forEach(t => { if (t.type === 'expense' && spans.indexOf((t.date || '').slice(0, 7)) >= 0) set[(t.date || '').slice(0, 7)] = true; });
+    return Object.keys(set).length;
+  })());
+  toast(filled ? `記録のある${div}ヶ月の平均を入力しました(${filled}件)` : '過去6ヶ月の支出がありません');
 }
 function applyBudgets() {
   const map = {};
