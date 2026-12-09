@@ -354,6 +354,17 @@ header.app .hdr-help:active{opacity:.7}
 .bsub{font-size:11px;color:var(--sub);margin-top:4px}
 .bsub b.over{color:var(--danger)}
 .binput{display:flex;align-items:center;gap:10px;padding:5px 0;border-bottom:1px solid var(--surface2)}
+.aibmodes{display:flex;flex-direction:column;gap:8px;margin:6px 0 10px}
+.aibmode{display:flex;flex-direction:column;gap:3px;text-align:left;width:100%;min-height:0;height:auto;padding:11px 12px;border:1.6px solid var(--line2);border-radius:12px;background:var(--surface);color:var(--ink);box-shadow:none;font-weight:400}
+.aibmode b{font-size:13.5px;font-weight:800}
+.aibmode span{font-size:11.5px;color:var(--sub);line-height:1.45}
+.aibmode.on{border-color:var(--asset);background:rgba(30,110,92,.06)}
+.aibmode.on b{color:var(--asset)}
+.aibper{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 0}
+.aibprev{margin-top:10px}
+.aibprev summary{font-size:12px;font-weight:700;color:var(--asset);cursor:pointer;padding:4px 0}
+.aibprev textarea{font-size:11px;line-height:1.45;margin-top:6px}
+.bjerr{color:var(--danger);border-color:rgba(180,60,50,.35);background:rgba(180,60,50,.06)}
 .bavgrow{display:flex;align-items:center;gap:8px;margin:0 0 10px;flex-wrap:wrap}
 .bavgrow .btn{width:auto;min-height:0;height:auto;padding:7px 11px}
 .binput span{flex:1;font-size:13px}
@@ -2859,12 +2870,226 @@ async function saveBudgets(map) {
   renderLedger();
   toast('予算を保存しました');
 }
+
+/* ================= AI予算シミュレーター ================= */
+const AIB_JSON_SPEC = '{"app":"tsumiki","schemaVersion":1,"exportedAt":"<ISO8601の日時>","data":{"settings":[{"id":"budgets","key":"budgets","value":{"<カテゴリID>":<金額(数値)>}}]}}';
+function aibState() { if (!window._aib) window._aib = { mode: 'past', months: 6 }; return window._aib; }
+function aibSpans() {
+  const n = aibState().months, out = [], now = nowYm();
+  for (let i = 1; i <= n; i++) out.push(anYmShift(now, -i));
+  return out;
+}
+function aibAgg() {
+  const spans = aibSpans();
+  const cats = S.categories.filter(c => c.type !== 'income');
+  const rows = cats.map(c => {
+    const months = spans.map(m => S.txs.filter(t => t.type === 'expense' && t.categoryId === c.id && (t.date || '').slice(0, 7) === m).reduce((a, t) => a + t.amount, 0));
+    const cnt = S.txs.filter(t => t.type === 'expense' && t.categoryId === c.id && spans.indexOf((t.date || '').slice(0, 7)) >= 0).length;
+    const total = months.reduce((a, b) => a + b, 0);
+    const sorted = months.slice().sort((x, y) => x - y);
+    const mid = sorted.length % 2 ? sorted[(sorted.length - 1) / 2] : Math.round((sorted[sorted.length / 2 - 1] + sorted[sorted.length / 2]) / 2);
+    return { c, months, cnt, total, avg: Math.round(total / spans.length), median: mid };
+  });
+  const inc = spans.map(m => S.txs.filter(t => t.type === 'income' && (t.date || '').slice(0, 7) === m).reduce((a, t) => a + t.amount, 0));
+  return { spans, rows, inc, txCount: S.txs.filter(t => spans.indexOf((t.date || '').slice(0, 7)) >= 0).length };
+}
+function aibPrompt() {
+  const st = aibState(), ym = nowYm(), cur = getBudgets();
+  const cats = S.categories.filter(c => c.type !== 'income');
+  const L = [];
+  L.push('# AI予算シミュレーター(月間予算の設計依頼)');
+  L.push('');
+  L.push('## あなたの役割');
+  L.push('あなたは家計管理と生活設計に精通した家計アドバイザーです。ユーザーの収入・支出・生活状況・価値観・将来の希望を理解し、無理なく継続できる月間予算を一緒に設計してください。');
+  L.push('');
+  L.push('## 対話ルール(最重要)');
+  L.push('1. 最初から予算案を出さない。');
+  L.push('2. 必ず1問ずつ質問し、回答を受け取ってから次の質問に進む。');
+  L.push('3. 必要に応じて回答を掘り下げる。');
+  L.push('4. すでに提供された情報を何度も質問しない。');
+  L.push('5. 数字だけでなく生活状況や価値観も確認する。');
+  L.push('6. 一律の家計モデルを押し付けない。節約を強制しない。');
+  L.push('7. 十分な情報が集まるまで、じっくりヒアリングする。');
+  L.push('');
+  L.push('## ヒアリング項目(必要に応じて)');
+  L.push('収入と家計の基本状況 / 固定費と変動費 / 不定期に発生する支出 / 貯蓄や資産形成の目標 / 削減したい支出 / 削減したくない支出 / 今後お金をかけたいこと / 家計に対する不安や悩み');
+  L.push('');
+  L.push('## 予算提案');
+  L.push('ヒアリング完了後、標準型(現在の生活水準を大きく変えない)・節約型(無理なく抑える)・ゆとり型(満足度重視)の3案を検討し、ユーザーの希望に最も合う案を提案してください。各カテゴリの推奨金額と理由を説明し、不定期支出は年間費用から月額積立額を検討してください。');
+  L.push('');
+  L.push('## 相談終了の手順');
+  L.push('いきなりJSONを出さず、まず予算案を提示 →「この内容で予算案を作成してもよいですか?」と確認 → 了承後にのみ最終JSONを出力。修正希望があれば再検討し、完全なJSONを出し直す。');
+  L.push('');
+  L.push('## 今回の相談条件');
+  L.push('- 相談モード: ' + (st.mode === 'past' ? '過去の実績をもとに相談' : '実績を送らずに相談'));
+  L.push('- 対象年月: ' + ym);
+  if (st.mode === 'past') L.push('- 集計期間: 直近' + st.months + 'ヶ月(' + aibSpans()[0] + '〜' + aibSpans()[aibSpans().length - 1] + ')');
+  else L.push('- 家計簿の取引履歴は一切共有していません。収入や生活状況はヒアリングで確認してください。');
+  L.push('');
+  L.push('## アプリのカテゴリ一覧(このIDのみ使用可)');
+  cats.forEach(c => L.push('- ' + c.name + ' (ID: ' + c.id + ')'));
+  L.push('');
+  L.push('## 現在の予算(未設定は「未設定」)');
+  cats.forEach(c => L.push('- ' + c.name + ' (ID: ' + c.id + '): ' + (cur[c.id] ? cur[c.id] + '円' : '未設定')));
+  if (st.mode === 'past') {
+    const ag = aibAgg();
+    L.push('');
+    L.push('## 参考データ(家計簿の集計。カテゴリ別・月別の支出額)');
+    L.push(['カテゴリID', 'カテゴリ'].concat(ag.spans).concat(['期間合計', '月平均', '中央値', '件数']).join('\t'));
+    ag.rows.forEach(r => L.push([r.c.id, r.c.name].concat(r.months).concat([r.total, r.avg, r.median, r.cnt]).join('\t')));
+    L.push('');
+    L.push('月別の収入合計: ' + ag.spans.map((m, i) => m + ' ' + ag.inc[i] + '円').join(' / '));
+    L.push('集計対象の記録件数: ' + ag.txCount + '件(支出・収入の合計)');
+    L.push('※上記はアプリが集計した事実のみ。推測で数値を補わないこと。');
+  }
+  L.push('');
+  L.push('## 出力JSONの仕様(この形式に完全準拠)');
+  L.push(AIB_JSON_SPEC);
+  L.push('');
+  L.push('厳守事項:');
+  L.push('- app / schemaVersion / data.settings[0].id="budgets" / key="budgets" は上記のまま。');
+  L.push('- value のキーは上記カテゴリIDのみ。存在しないカテゴリを追加しない。');
+  L.push('- 金額は数値型(円・整数)。文字列やカンマ入りにしない。');
+  L.push('- 予算を付けないカテゴリはキー自体を含めない(0円を入れるのではなく未設定にする)。');
+  L.push('- 不明な金額を勝手に0円にしない。');
+  L.push('- JSONの外に説明を書くのは可。JSONの内部に説明文やコメントを入れない。');
+  L.push('- 単体でJSON.parseできる形式にする。');
+  L.push('');
+  L.push('最終JSONはコードブロックで出力してください。');
+  return L.join('\n');
+}
+function aibSummary() {
+  const st = aibState();
+  if (st.mode !== 'past') return '家計簿の取引履歴は共有しません。カテゴリ一覧・現在の予算・JSON仕様のみ共有します。';
+  const ag = aibAgg();
+  return '直近' + st.months + 'ヶ月(' + ag.spans[0] + '〜' + ag.spans[ag.spans.length - 1] + ')の' + ag.rows.length + 'カテゴリの月別支出額・合計・平均・中央値・件数、月別の収入合計を共有します(元の1件ずつの取引は送りません)。';
+}
+function openAiBudget() {
+  aibState();
+  openModal(`<h2>AI予算シミュレーター</h2>
+    <div class="hint" style="margin:-4px 0 10px">AIと相談しながら、あなたの生活に合った月間予算を作成できます。</div>
+    <div id="aib-body"></div>`);
+  aibRender();
+}
+function aibRender() {
+  const st = aibState(), box = document.getElementById('aib-body');
+  if (!box) return;
+  const modes = [['past', '過去の実績をもとに相談', 'これまでの家計簿データをAIに共有し、実際の支出傾向を踏まえて予算を検討します。'], ['fresh', '実績を送らずに相談', '過去の家計簿データを共有せず、収入や生活状況についてAIと相談しながら予算を作成します。']];
+  const periods = [3, 6, 12];
+  box.innerHTML = `
+    <div class="aibmodes">${modes.map(m => `<button class="aibmode${st.mode === m[0] ? ' on' : ''}" onclick="aibSetMode('${m[0]}')">
+      <b>${m[1]}</b><span>${m[2]}</span></button>`).join('')}</div>
+    ${st.mode === 'past' ? `<label>集計する期間</label><div class="aibper">${periods.map(n => `<button class="cpchip${st.months === n ? ' on' : ''}" onclick="aibSetMonths(${n})">過去${n}ヶ月</button>`).join('')}</div>` : ''}
+    <div class="notebox" style="margin-top:10px">${esc(aibSummary())}</div>
+    <details class="aibprev"><summary>共有する内容を確認する</summary>
+      <textarea id="aib-prev" readonly rows="9"></textarea></details>
+    <div class="row mt"><button class="btn primary" onclick="aibShare()">AIに共有する</button>
+      <button class="btn sub" onclick="aibCopy()">コピー</button></div>
+    <button class="btn sub block mt" onclick="openBudgetImport()">AIが作ったJSONを取り込む</button>`;
+  const ta = document.getElementById('aib-prev');
+  if (ta) ta.value = aibPrompt();
+}
+function aibSetMode(m) { aibState().mode = m; aibRender(); }
+function aibSetMonths(n) { aibState().months = n; aibRender(); }
+async function aibShare() {
+  const text = aibPrompt();
+  if (navigator.share) {
+    try { await navigator.share({ title: 'AI予算シミュレーター', text }); return; }
+    catch (e) { if (e && e.name === 'AbortError') return; }
+  }
+  try { await navigator.clipboard.writeText(text); toast('共有が使えないためコピーしました。AIアプリに貼り付けてください'); }
+  catch (e) { aibFallback(); }
+}
+async function aibCopy() {
+  const text = aibPrompt();
+  try { await navigator.clipboard.writeText(text); toast('コピーしました'); }
+  catch (e) { aibFallback(); }
+}
+function aibFallback() {
+  openModal(`<h2>プロンプトをコピー</h2>
+    <div class="hint" style="margin:-4px 0 8px">長押しで全選択してコピーしてください。</div>
+    <textarea id="aib-fb" rows="12" readonly></textarea>
+    <div class="row mt"><button class="btn sub" onclick="openAiBudget()">戻る</button></div>`);
+  const ta = document.getElementById('aib-fb');
+  ta.value = aibPrompt();
+  ta.focus(); ta.select();
+}
+/* --- 予算JSONの取り込み --- */
+function openBudgetImport() {
+  openModal(`<h2>予算JSONの取り込み</h2>
+    <div class="hint" style="margin:-4px 0 8px">AIが出力したJSONを貼り付けてください。取り込み前に内容を確認できます。</div>
+    <textarea id="bj-text" rows="8" placeholder='{"app":"tsumiki","schemaVersion":1,"data":{"settings":[{"id":"budgets","key":"budgets","value":{"...":15000}}]}}'></textarea>
+    <button class="btn sub block mt" onclick="bjValidate()">内容を確認</button>
+    <div id="bj-preview"></div>
+    <div class="row mt"><button class="btn sub" onclick="openAiBudget()">戻る</button></div>`);
+}
+function bjParseBudget(raw) {
+  let json;
+  try { json = JSON.parse(raw); } catch (e) { throw new Error('JSONとして解析できません。コードブロック記号(```)や前後の説明文を除いて貼り付けてください。'); }
+  if (!json || json.app !== 'tsumiki') throw new Error('このアプリのJSONではありません(app が "tsumiki" ではありません)。');
+  const map = {};
+  if (json.data && Array.isArray(json.data.settings)) {
+    const rec = json.data.settings.find(x => x && x.id === 'budgets');
+    if (!rec) throw new Error('予算データ(settings の budgets)が見つかりません。');
+    Object.assign(map, rec.value || {});
+  } else if (json.data && json.data.budgets && typeof json.data.budgets === 'object') {
+    Object.assign(map, json.data.budgets);
+  } else {
+    throw new Error('data.settings に budgets がありません。仕様どおりの形式で出力してください。');
+  }
+  const cats = S.categories.filter(c => c.type !== 'income');
+  const known = new Set(cats.map(c => c.id));
+  const out = {}, unknown = [], bad = [];
+  Object.keys(map).forEach(k => {
+    const v = map[k];
+    if (!known.has(k)) { unknown.push(k); return; }
+    if (typeof v !== 'number' || !isFinite(v) || v < 0) { bad.push(k); return; }
+    out[k] = Math.round(v);
+  });
+  if (unknown.length) throw new Error('存在しないカテゴリIDが含まれています: ' + unknown.join(', '));
+  if (bad.length) throw new Error('金額が数値でない項目があります: ' + bad.join(', '));
+  if (!Object.keys(out).length) throw new Error('有効な予算項目がありません(すべて0円または空です)。');
+  return out;
+}
+function bjValidate() {
+  const box = document.getElementById('bj-preview');
+  const raw = (document.getElementById('bj-text') || {}).value || '';
+  const cur = getBudgets();
+  let map;
+  try { map = bjParseBudget(raw); }
+  catch (e) {
+    box.innerHTML = `<div class="notebox bjerr" style="margin-top:10px">${esc(e.message)}<br>既存の予算は変更していません。</div>`;
+    return;
+  }
+  const cats = S.categories.filter(c => c.type !== 'income');
+  const rows = cats.filter(c => map[c.id] !== undefined).map(c => {
+    const nv = map[c.id];
+    return `<div class="kv"><span>${esc(c.name)}</span><b>${cur[c.id] ? fmtYen(cur[c.id]) + ' → ' : '未設定 → '}${nv > 0 ? fmtYen(nv) : '未設定(0円)'}</b></div>`;
+  }).join('');
+  const total = Object.keys(map).reduce((a, k) => a + map[k], 0);
+  const untouched = cats.filter(c => map[c.id] === undefined && cur[c.id]).length;
+  box.innerHTML = `<div class="bjprevwrap"><div class="hint" style="margin:10px 0 4px">変更内容(${Object.keys(map).length}カテゴリ / 合計 ${fmtYen(total)})</div>
+    ${rows}
+    <div class="hint" style="margin-top:8px">JSONに含まれないカテゴリは変更しません(現在の予算${untouched}件はそのまま)。0円の項目は「予算なし」になります。</div>
+    <div class="row mt"><button class="btn sub" onclick="bjApply()">この内容で適用</button></div></div>`;
+  window._bjMap = map;
+}
+async function bjApply() {
+  const map = window._bjMap || {};
+  const merged = Object.assign({}, getBudgets());
+  Object.keys(map).forEach(k => { if (map[k] > 0) merged[k] = map[k]; else delete merged[k]; });
+  window._bjMap = null;
+  await saveBudgets(merged);
+  toast('予算を反映しました');
+}
+
 function openBudgetModal() {
   const cur = getBudgets();
   const cats = S.categories.filter(c => c.type !== 'income');
   openModal(`<h2>カテゴリ予算(月額)</h2>
     <div class="hint" style="margin-bottom:8px">1ヶ月の上限額。空欄または0は「予算なし」です。</div>
     <div class="bavgrow"><button class="btn sub sm" onclick="fillBudgetAverages()">過去の平均を入れる</button><span class="hint">直近6ヶ月の平均</span></div>
+    <div class="bavgrow"><button class="btn sub sm" onclick="openAiBudget()">AIに相談</button><span class="hint">対話で予算を設計</span></div>
     ${cats.map(c => `<div class="binput"><span>${esc(c.name)}</span>
       <input type="number" inputmode="numeric" min="0" step="500" data-cat="${c.id}" value="${cur[c.id] || ''}" placeholder="0"></div>`).join('')}
     <div class="row mt"><button class="btn sub" onclick="closeModal()">キャンセル</button>
