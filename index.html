@@ -1725,7 +1725,29 @@ function copyPromptFallback(done) {
     document.execCommand('copy'); ta.remove(); done();
   } catch (e) { toast('コピーできませんでした。テキストを手動で選択してコピーしてください'); }
 }
+function promptSig() {
+  return S.categories.filter(c => c.type !== 'income').map(c => c.name).sort().join('|');
+}
+function promptSigStale() {
+  const rec = S.settings.promptSig;
+  if (!rec) return false;
+  return rec.value !== promptSig();
+}
+async function savePromptSig() {
+  const value = promptSig();
+  S.settings.promptSig = { id: 'promptSig', key: 'promptSig', value };
+  await idbPut('settings', { id: 'promptSig', key: 'promptSig', value });
+  if (currentTab === 'ledger') renderLedger();
+}
+function promptSyncReminder() {
+  openModal(`<h2>Gemini用プロンプトも更新してください</h2>
+    <div class="hint">プロンプトにはカテゴリ一覧が埋め込まれています。いまのカテゴリ設定から作り直したプロンプトを、GeminiのGemの指示に貼り替えてください。</div>
+    <div class="notebox">並べ替えだけの場合は更新不要です。カテゴリの追加・改名・削除をしたときだけ貼り替えます。</div>
+    <button class="btn primary block mt" onclick="closeModal();openPromptModal()">プロンプト画面を開く</button>
+    <button class="btn sub block mt" onclick="closeModal()">あとで</button>`);
+}
 function openPromptModal() {
+  savePromptSig();
   openModal(`<h2>Gemini用プロンプトの例 ${hbtn('qa-gem-sync')}</h2>
   <div class="hint">Gemの指示としてこのプロンプトを保存 → レシート画像をアップロード → 出力の「貼り付け用データ」コードブロック内をコピー → アプリの「TSVを貼り付けて登録」に貼り付け。<br>カテゴリ一覧は、いま開いているアプリのカテゴリ設定から自動生成しています(家計簿タブ →「カテゴリ」の支出カテゴリ)。<b>カテゴリを追加・改名したら、この画面を開き直してコピーし直し、Gem側の指示も貼り替えてください。</b></div>
   <button class="btn primary block mt" onclick="copyPrompt()">プロンプトの例をコピー</button>
@@ -3399,6 +3421,9 @@ function categoryHtml() {
       <div class="drag" onpointerdown="catDragStart(event)" onpointermove="catDragMove(event)" onpointerup="catDragEnd()" onpointercancel="catDragEnd()" aria-label="ドラッグで並び替え">⋮⋮</div></div>`;
   }).join('');
   return `
+  ${promptSigStale() ? `<div class="card" id="cat-prompt-sync"><h2>Gemini用プロンプト <span class="tag">要更新</span></h2>
+    <div class="hint">支出カテゴリが変わったため、プロンプト内のカテゴリ一覧が古くなっています。開き直してコピーし、Geminiの指示に貼り替えてください。</div>
+    <button class="btn primary block mt" onclick="openPromptModal()">プロンプト画面を開く</button></div>` : ''}
   <div class="card"><h2>支出カテゴリ <span class="tag">右端のつまみで並び替え</span> ${hbtn('qa-cat-manage')}</h2>${mk('expense')}
     <button class="btn sub block mt" onclick="addCat('expense')">＋ 支出カテゴリを追加</button>
     <div class="notebox">行の右端の「⋮⋮」をドラッグ&ドロップして並び替えできます。この並び順は、入力フォームのカテゴリ選択肢(プルダウン)にもそのまま反映されます。</div></div>
@@ -3680,15 +3705,24 @@ function renameCat(id) {
 async function applyCat(id, type) {
   const name = document.getElementById('c-name').value.trim();
   if (!name) { toast('名称を入力してください'); return; }
-  if (id) { const c = S.categories.find(x => x.id === id); c.name = name; await idbPut('categories', c); }
-  else await idbPut('categories', { id: uid(), type, name, order: 99 });
+  let kind = type;
+  if (id) {
+    const c = S.categories.find(x => x.id === id);
+    kind = c.type;
+    c.name = name;
+    await idbPut('categories', c);
+  } else await idbPut('categories', { id: uid(), type, name, order: 99 });
   await loadAll(); closeModal(); toast('カテゴリを保存しました'); renderLedger();
+  if (kind !== 'income') promptSyncReminder();
 }
 function delCat(id) {
   const used = S.txs.some(t => t.categoryId === id);
   if (used) { toast('このカテゴリは使われているため削除できません'); return; }
+  const c = S.categories.find(x => x.id === id);
+  const isExp = !!c && c.type !== 'income';
   confirmModal('カテゴリを削除', '削除してよろしいですか?', '削除する', async () => {
     await idbDel('categories', id); await loadAll(); toast('削除しました'); renderLedger();
+    if (isExp) promptSyncReminder();
   }, true);
 }
 'use strict';
