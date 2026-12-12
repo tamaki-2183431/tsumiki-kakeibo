@@ -1230,7 +1230,13 @@ async function loadAll() {
   S.txs = txs.filter(inBook).sort((a, b) => (b.date + (b.createdAt || '')).localeCompare(a.date + (a.createdAt || '')));
   S.categories = cats.filter(inBook).sort((a, b) => (a.order || 0) - (b.order || 0));
   S.fixedCosts = fix.filter(inBook).sort((a, b) => (a.dayOfMonth || 0) - (b.dayOfMonth || 0));
-  S.reserves = bid === 'main' ? resv : [];
+  if (bid === 'main') {
+    const bad = resv.filter(r => { const t = txs.find(x => x.id === r.txId); return t && (t.bookId || 'main') !== 'main'; });
+    for (const r of bad) await idbDel('reserves', r.id);
+    S.reserves = bad.length ? resv.filter(r => bad.indexOf(r) < 0) : resv;
+  } else {
+    S.reserves = [];
+  }
   S.sellOrders = bid === 'main' ? await idbAll('sellOrders') : [];
   S.currencies = curs;
   S.priceCache = Object.fromEntries(pc.map(p => [p.id, p]));
@@ -2346,7 +2352,7 @@ async function saveTx(ocrFill = null) {
   if (type === 'expense') {
     await upsertShop(tx.shop, tx.shopAddr, tx.shopTel);
     const a = activeAsset();
-    if (a) await idbPut('reserves', { id: uid(), txId: tx.id, assetId: a.id, amount: tx.amount, status: 'pending', createdAt: nowLocalTs() });
+    if (a && bookId() === 'main') await idbPut('reserves', { id: uid(), txId: tx.id, assetId: a.id, amount: tx.amount, status: 'pending', createdAt: nowLocalTs() });
   }
   await loadAll();
   if (ocrFill) ocrFill(tx);
@@ -2743,7 +2749,7 @@ async function tsvSaveAll(includeDup) {
     };
     await idbPut('txs', tx);
     await upsertShop(tx.shop, tx.shopAddr, tx.shopTel);
-    if (a) await idbPut('reserves', { id: uid(), txId: tx.id, assetId: a.id, amount: tx.amount, status: 'pending', createdAt: nowLocalTs() });
+    if (a && bookId() === 'main') await idbPut('reserves', { id: uid(), txId: tx.id, assetId: a.id, amount: tx.amount, status: 'pending', createdAt: nowLocalTs() });
   }
   window._tsvRows = null;
   await loadAll();
@@ -3493,7 +3499,7 @@ async function applyFixedMonth() {
       bookId: bookId(), createdAt: nowLocalTs(), updatedAt: nowLocalTs()
     };
     await idbPut('txs', tx);
-    if (a) await idbPut('reserves', { id: uid(), txId: tx.id, assetId: a.id, amount: f.amount, status: 'pending', createdAt: nowLocalTs() });
+    if (a && bookId() === 'main') await idbPut('reserves', { id: uid(), txId: tx.id, assetId: a.id, amount: f.amount, status: 'pending', createdAt: nowLocalTs() });
     n++;
   }
   await loadAll();
