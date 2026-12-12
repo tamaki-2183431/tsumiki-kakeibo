@@ -1222,17 +1222,19 @@ async function loadAll() {
     idbAll('currencies'), idbAll('priceCache'), idbAll('purchaseOrders'),
     idbAll('purchases'), idbAll('sales'), idbAll('settings')
   ]);
-  S.txs = txs.sort((a, b) => (b.date + (b.createdAt || '')).localeCompare(a.date + (a.createdAt || '')));
-  S.categories = cats.sort((a, b) => (a.order || 0) - (b.order || 0));
-  S.fixedCosts = fix.sort((a, b) => (a.dayOfMonth || 0) - (b.dayOfMonth || 0));
-  S.reserves = resv;
-  S.sellOrders = await idbAll('sellOrders');
+  S.settings = Object.fromEntries(set.map(s => [s.key, s]));
+  const bid = bookId();
+  const inBook = x => (x.bookId || 'main') === bid;
+  S.txs = txs.filter(inBook).sort((a, b) => (b.date + (b.createdAt || '')).localeCompare(a.date + (a.createdAt || '')));
+  S.categories = cats.filter(inBook).sort((a, b) => (a.order || 0) - (b.order || 0));
+  S.fixedCosts = fix.filter(inBook).sort((a, b) => (a.dayOfMonth || 0) - (b.dayOfMonth || 0));
+  S.reserves = bid === 'main' ? resv : [];
+  S.sellOrders = bid === 'main' ? await idbAll('sellOrders') : [];
   S.currencies = curs;
   S.priceCache = Object.fromEntries(pc.map(p => [p.id, p]));
-  S.purchaseOrders = pos.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
-  S.purchases = pur.sort((a, b) => ((a.datetime || '') + (a.createdAt || '')).localeCompare((b.datetime || '') + (b.createdAt || '')));
-  S.sales = sal.sort((a, b) => ((b.datetime || '') + (b.createdAt || '')).localeCompare((a.datetime || '') + (a.createdAt || '')));
-  S.settings = Object.fromEntries(set.map(s => [s.key, s]));
+  S.purchaseOrders = bid === 'main' ? pos.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || '')) : [];
+  S.purchases = bid === 'main' ? pur.sort((a, b) => ((a.datetime || '') + (a.createdAt || '')).localeCompare((b.datetime || '') + (b.createdAt || ''))) : [];
+  S.sales = bid === 'main' ? sal.sort((a, b) => ((b.datetime || '') + (b.createdAt || '')).localeCompare((a.datetime || '') + (a.createdAt || ''))) : [];
   try { applyHeaderColors(); } catch (e) {}
   PAY_METHODS = (S.settings.payMethods && Array.isArray(S.settings.payMethods.value) && S.settings.payMethods.value.length > 0) ? S.settings.payMethods.value : DEFAULT_PAY_METHODS;
 }
@@ -1614,7 +1616,86 @@ function quickManual() { go('ledger'); S.ledgerTab = 'entry'; renderLedger(); se
 /* --- 表示モード(家計簿のみ / 家計+つみたて) --- */
 function assetModeOn() {
   const s = S.settings.assetMode;
-  return !s || s.value !== false;
+  return bookId() === 'main' && (!s || s.value !== false);
+}
+/* --- 家計簿(ブック) --- */
+function bookList() {
+  const rec = S.settings.books;
+  const arr = rec && Array.isArray(rec.value) ? rec.value.slice() : [];
+  if (!arr.some(b => b.id === 'main')) arr.unshift({ id: 'main', name: 'メイン' });
+  return arr;
+}
+function bookId() {
+  const rec = S.settings.activeBook;
+  const id = (rec && rec.value) || 'main';
+  return bookList().some(b => b.id === id) ? id : 'main';
+}
+function bookName(id) {
+  const b = bookList().find(x => x.id === id);
+  return b ? b.name : 'メイン';
+}
+const DEFAULT_SUB_CATEGORIES = [
+  { type: 'expense', name: 'おやつ' }, { type: 'expense', name: 'おもちゃ' },
+  { type: 'expense', name: '文房具' }, { type: 'expense', name: '交通費' },
+  { type: 'expense', name: 'その他' },
+  { type: 'income', name: 'おこづかい' }, { type: 'income', name: 'お年玉' }
+];
+async function addBook(name) {
+  const list = bookList();
+  const id = 'b_' + uid();
+  list.push({ id, name });
+  let i = 0;
+  for (const c of DEFAULT_SUB_CATEGORIES) await idbPut('categories', { id: uid(), order: i++, bookId: id, ...c });
+  await idbPut('settings', { id: 'books', key: 'books', value: list });
+  await idbPut('settings', { id: 'activeBook', key: 'activeBook', value: id });
+  await loadAll(); buildTabbar(); go('home');
+  toast('「' + name + '」の家計簿を作成しました');
+}
+async function setBook(id) {
+  await idbPut('settings', { id: 'activeBook', key: 'activeBook', value: id });
+  await loadAll(); buildTabbar();
+  if (assetModeOn()) startPriceLoop(); else stopPriceLoop();
+  go('home');
+  toast('「' + bookName(id) + '」の家計簿に切り替えました');
+}
+function openBookAdd() {
+  openModal(`<h2>サブ家計簿を追加</h2><label>名前</label><input id="book-name" placeholder="例: こども、おこづかい帳">
+    <div class="hint mt">家計簿モードのみの家計簿を作ります。つみたて・XRPの機能はメインの家計簿だけです。カテゴリは「おやつ・おもちゃ・文房具・交通費・その他・おこづかい・お年玉」で始まります。</div>
+    <div class="row mt"><button class="btn sub" onclick="closeModal()">キャンセル</button>
+    <button class="btn primary" onclick="applyBookAdd()">作成</button></div>`);
+}
+async function applyBookAdd() {
+  const name = document.getElementById('book-name').value.trim();
+  if (!name) { toast('名前を入力してください'); return; }
+  closeModal();
+  await addBook(name);
+}
+function renameBookModal(id) {
+  openModal(`<h2>家計簿の名前</h2><label>名前</label><input id="book-name" value="${esc(bookName(id))}">
+    <div class="row mt"><button class="btn sub" onclick="closeModal()">キャンセル</button>
+    <button class="btn primary" onclick="applyBookRename('${id}')">保存</button></div>`);
+}
+async function applyBookRename(id) {
+  const name = document.getElementById('book-name').value.trim();
+  if (!name) { toast('名前を入力してください'); return; }
+  const list = bookList().map(b => b.id === id ? { id, name } : b);
+  await idbPut('settings', { id: 'books', key: 'books', value: list });
+  await loadAll(); closeModal(); renderSettings(); buildTabbar();
+  toast('名前を変更しました');
+}
+function deleteBook(id) {
+  const used = bookList().filter(b => b.id !== 'main').length;
+  confirmModal('サブ家計簿を削除', `「${esc(bookName(id))}」の記録・カテゴリ・固定費をまとめて削除します。元に戻せません。`, '削除する', async () => {
+    for (const st of ['txs', 'categories', 'fixedCosts']) {
+      const rows = await idbAll(st);
+      for (const r of rows) if (r.bookId === id) await idbDel(st, r.id);
+    }
+    const list = bookList().filter(b => b.id !== id);
+    await idbPut('settings', { id: 'books', key: 'books', value: list });
+    if (bookId() === id) await idbPut('settings', { id: 'activeBook', key: 'activeBook', value: 'main' });
+    await loadAll(); buildTabbar(); closeModal(); renderSettings();
+    toast('削除しました');
+  }, true);
 }
 function showWelcome() {
   if (S.settings.welcomeDone && S.settings.welcomeDone.value) return;
@@ -2026,7 +2107,7 @@ let PAY_METHODS = DEFAULT_PAY_METHODS.slice();
 function renderLedger() {
   const el = document.getElementById('scr-ledger');
   const tabs = [['entry', '記録'], ['summary', '集計'], ['fixed', '固定費'], ['cats', 'カテゴリ'], ['shops', '店舗']];
-  el.innerHTML = `<div class="seg" id="ledger-seg">${tabs.map(([id, l]) =>
+  el.innerHTML = `${bookId() === 'main' ? '' : `<div class="hint" style="margin-bottom:8px">「${esc(bookName(bookId()))}」の家計簿を表示中 <button class="btn sm sub" style="margin-left:6px" onclick="go('settings')">切替</button></div>`}<div class="seg" id="ledger-seg">${tabs.map(([id, l]) =>
     `<button onclick="S.ledgerTab='${id}';renderLedger()" class="${S.ledgerTab === id ? 'on' : ''}">${l}</button>`).join('')}</div>
   <div id="ledger-body"></div>`;
   const body = document.getElementById('ledger-body');
@@ -2244,7 +2325,7 @@ async function saveTx(ocrFill = null) {
     shopAddr: type === 'expense' ? ((document.getElementById('tx-addr') || {}).value || '').trim() : '',
     shopTel: type === 'expense' ? ((document.getElementById('tx-tel') || {}).value || '').trim() : '',
     memo: document.getElementById('tx-memo').value.trim(),
-    createdAt: nowLocalTs(), updatedAt: nowLocalTs()
+    bookId: bookId(), createdAt: nowLocalTs(), updatedAt: nowLocalTs()
   };
   if (!window._dupForce) {
     const dups = findDupTx(tx);
@@ -2648,7 +2729,7 @@ async function tsvSaveAll(includeDup) {
   for (const r of rows) {
     const tx = {
       id: uid(), type: 'expense', date: r.date, time: r.time || '', amount: r.amount, categoryId: r.categoryId,
-      paymentMethod: r.pay, shop: r.shop, item: r.item, shopAddr: r.shopAddr, shopTel: r.shopTel, memo: r.memo, createdAt: nowLocalTs(), updatedAt: nowLocalTs()
+      paymentMethod: r.pay, shop: r.shop, item: r.item, shopAddr: r.shopAddr, shopTel: r.shopTel, memo: r.memo, bookId: bookId(), createdAt: nowLocalTs(), updatedAt: nowLocalTs()
     };
     await idbPut('txs', tx);
     await upsertShop(tx.shop, tx.shopAddr, tx.shopTel);
@@ -3166,12 +3247,15 @@ function fillBudgetAverages() {
   toast(filled ? `記録のある${div}ヶ月の平均を入力しました(${filled}件)` : '過去6ヶ月の支出がありません');
 }
 function applyBudgets() {
-  const map = {};
+  const ids = S.categories.filter(c => c.type !== 'income').map(c => c.id);
+  const merged = {};
+  const cur = getBudgets();
+  Object.keys(cur).forEach(k => { if (ids.indexOf(k) < 0) merged[k] = cur[k]; });
   document.querySelectorAll('.binput input[data-cat]').forEach(inp => {
     const v = Math.round(Number(inp.value) || 0);
-    if (v > 0) map[inp.dataset.cat] = v;
+    if (v > 0) merged[inp.dataset.cat] = v;
   });
-  saveBudgets(map);
+  saveBudgets(merged);
 }
 /* --- 支出分析カード --- */
 function anYmShift(ym, n) {
@@ -3396,7 +3480,7 @@ async function applyFixedMonth() {
     const tx = {
       id: uid(), type: 'expense', date, amount: f.amount, categoryId: f.categoryId,
       paymentMethod: '現金', shop: f.name, memo: '固定費(自動登録)', fixedCostId: f.id,
-      createdAt: nowLocalTs(), updatedAt: nowLocalTs()
+      bookId: bookId(), createdAt: nowLocalTs(), updatedAt: nowLocalTs()
     };
     await idbPut('txs', tx);
     if (a) await idbPut('reserves', { id: uid(), txId: tx.id, assetId: a.id, amount: f.amount, status: 'pending', createdAt: nowLocalTs() });
@@ -3706,7 +3790,7 @@ async function applyCat(id, type) {
     kind = c.type;
     c.name = name;
     await idbPut('categories', c);
-  } else await idbPut('categories', { id: uid(), type, name, order: 99 });
+  } else await idbPut('categories', { id: uid(), type, name, order: 99, bookId: bookId() });
   if (kind !== 'income') await markPromptDirty();
   await loadAll(); closeModal(); toast('カテゴリを保存しました'); renderLedger();
 }
@@ -5323,6 +5407,14 @@ function renderSettings() {
   const a = activeAsset();
   const curs = S.currencies;
   document.getElementById('scr-settings').innerHTML = `
+  <div class="card">
+    <h2>家計簿の切替 <span class="tag">メイン / サブ</span></h2>
+    <div class="hint">サブの家計簿は家計簿モードのみで使えます(つみたて・XRPはメインだけ)。子どものおこづかいなどを別に記録できます。</div>
+    ${bookList().map(b => `<div class="lrow"><div class="ico${b.id === bookId() ? ' buy' : ''}">${b.id === 'main' ? '主' : '副'}</div>
+      <div class="mid"><div class="t">${esc(b.name)}</div><div class="d">${b.id === bookId() ? '表示中' : b.id === 'main' ? 'メインの家計簿' : 'サブの家計簿'}</div></div>
+      <div class="ops">${b.id === bookId() ? '' : `<button class="btn sm sub" onclick="setBook('${b.id}')">切替</button>`}${b.id === 'main' ? '' : `<button class="btn sm sub" onclick="renameBookModal('${b.id}')">改名</button><button class="btn sm sub" onclick="deleteBook('${b.id}')">削除</button>`}</div></div>`).join('')}
+    <button class="btn sub block mt" onclick="openBookAdd()">＋ サブ家計簿を追加</button>
+  </div>
   <div class="card">
     <h2>表示モード <span class="tag">家計簿のみ / つみたて</span> ${hbtn('qa-mode')}</h2>
     <div class="row">
