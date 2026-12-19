@@ -695,6 +695,9 @@ div.errskip{display:none}
 .xa-gains{display:grid;grid-template-columns:repeat(6,1fr);gap:6px}
 .xa-gains button{min-height:42px;border-radius:10px;border:1px solid var(--line);background:var(--surface);font-size:13px;font-weight:700;color:var(--sub);font-variant-numeric:tabular-nums}
 .xa-gains button.on{background:var(--asset);border-color:var(--asset);color:#fff}
+.xa-gainrow{display:flex;align-items:center;gap:8px}
+.xa-gainrow select{flex:1;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--surface);color:inherit;font-size:15px;font-weight:700;padding:0 12px;font-variant-numeric:tabular-nums;appearance:auto}
+.xa-gainrow .xa-gainhint{font-size:10.5px;color:var(--faint);white-space:nowrap}
 .xa-plan{margin-top:12px;border:1px solid var(--line2);border-radius:12px;overflow:hidden}
 .xa-plan-hd{display:flex;align-items:baseline;justify-content:space-between;padding:10px 12px;background:var(--surface2);border-bottom:1px solid var(--line2);font-size:12px;color:var(--sub);font-weight:600}
 .xa-plan-hd b{font-size:20px;color:var(--ink);font-variant-numeric:tabular-nums;letter-spacing:-.01em}
@@ -4652,8 +4655,8 @@ async function xaFillBuy(id) { closeModal(); await fillBuyOrder(id); }
 
 /* ================= モーダル② 売り注文の作成(買いの約定確定から続けて開く) ================= */
 function xaSetGain(v) {
-  document.getElementById('so-gain').value = v;
-  document.querySelectorAll('.xa-gains button').forEach(b => b.classList.toggle('on', b.textContent === '+' + v + '%'));
+  const sel = document.getElementById('so-gain');
+  if (sel) sel.value = String(v);
   xaSoCalc();
 }
 function xaSoCalc() {
@@ -4827,13 +4830,16 @@ function openSellOrderModal(purchaseId, editId = null) {
   const code = esc(a.code), qn = xaQn(a);
   const editOrder = editId ? S.sellOrders.find(x => x.id === editId) : null;
   const gain = editOrder ? Math.round((editOrder.gainRate || 0.10) * 100) : 10;
-  const gains = XA_GAINS.includes(gain) ? XA_GAINS : [...XA_GAINS, gain].sort((x, y) => x - y);
+  const gainOpts = Array.from({ length: 40 }, (_, i) => i + 1);
+  if (gainOpts.indexOf(gain) < 0) gainOpts.push(gain);
+  gainOpts.sort((x, y) => x - y);
   openModal(`${xaSteps('sell')}
     <h2>${editOrder ? '売り注文の指値を変更' : '売り注文を作成'}</h2>
     <div class="xa-bought">${editOrder ? '' : `<i>${XA_CHECK}</i>`}<span><b>${qn(p.actualQty)} ${code}</b> を <b>${fmtYen3(p.actualRate)}</b> で${editOrder ? '購入' : '買えました'} ・ 元本 ${fmtYen(p.amountJPY)}</span></div>
     <label>何%上がったら売りますか</label>
-    <input type="hidden" id="so-gain" value="${gain}">
-    <div class="xa-gains">${gains.map(v => `<button class="${v === gain ? 'on' : ''}" onclick="xaSetGain(${v})">+${v}%</button>`).join('')}</div>
+    <div class="xa-gainrow"><select id="so-gain" onchange="xaSetGain(this.value)" aria-label="目標上昇率">
+      ${gainOpts.map(v => `<option value="${v}"${v === gain ? ' selected' : ''}>+${v}%</option>`).join('')}
+    </select><span class="xa-gainhint">1〜40% / 1%単位</span></div>
     <div class="xa-plan">
       <div class="xa-plan-hd"><span>指値</span><b id="xa-so-rate">---</b></div>
       <div class="xa-plan-row">
