@@ -221,6 +221,12 @@ table.tbl td.r,table.tbl th.r{text-align:right}
 .pill.ng{background:var(--danger-soft);color:var(--danger)}
 .pill.fb{background:var(--warn-soft);color:var(--warn)}
 .pill .dot{width:7px;height:7px;border-radius:50%;background:currentColor}
+.etc-ifrow{display:flex;align-items:center;gap:6px;margin-bottom:10px}
+.etc-ifrow .etc-ic{flex:1;min-height:46px;font-size:14px;padding:0 8px}
+.etc-ifrow .btn.sm{min-height:46px;padding:0 10px}
+.etc-prow{display:flex;align-items:center;gap:8px}
+.etc-prow input{flex:1}
+.etc-p .ops{display:flex;gap:4px}
 /* chart */
 .chart{width:100%}
 .legend .lgsub{font-size:11px;color:var(--sub);margin-left:auto}
@@ -1125,8 +1131,8 @@ async function copyText(txt) {
 'use strict';
 /* ================= IndexedDB ================= */
 const DB_NAME = 'tsumiki-db';
-const DB_VER = 2;
-const STORES = ['settings', 'categories', 'fixedCosts', 'txs', 'reserves', 'currencies', 'priceCache', 'purchaseOrders', 'purchases', 'sales', 'sellOrders'];
+const DB_VER = 3;
+const STORES = ['settings', 'categories', 'fixedCosts', 'txs', 'reserves', 'currencies', 'priceCache', 'purchaseOrders', 'purchases', 'sales', 'sellOrders', 'etcPresets', 'etcLearned'];
 
 let _db = null;
 function idbOpen() {
@@ -2200,6 +2206,7 @@ function ledgerEntryHtml() {
     <div id="ocr-area"></div>
     <button class="btn primary block mt" onclick="saveTx()">登録する</button>
     <button class="btn sub block mt" id="ocr-btn" onclick="ocrStart()">レシートを読み取る(支出のみ)</button>
+    <button class="btn sub block mt" onclick="openEtcModal()">ETC料金を記録</button>
     <button class="btn sub block mt" onclick="openTsvModal()">TSVを貼り付けて登録</button>
     ${assetModeOn() ? '<div class="notebox">支出を登録すると、同額が自動的に資産の「未購入の合計」として積み上がります。</div>' : ''}
   </div>
@@ -5440,6 +5447,281 @@ function hcReset() {
   hcSync();
   toast('初期設定に戻しました(「保存」で確定)');
 }
+/* ================= ETC料金 ================= */
+let ETC_DATA = null, ETC_PRESETS = [], ETC_LEARNED = [], etcCtx = null;
+const ETC_CAR_TYPES = [['kei', '軽自動車等(二輪含む)'], ['normal', '普通車'], ['mid', '中型車'], ['large', '大型車'], ['xl', '特大車']];
+const ETC_DISCOUNTS = [['', '割引なし'], ['holiday', '休日割引 -30%'], ['night', '深夜割引 -30%']];
+function etcCarName(id) { const t = ETC_CAR_TYPES.find(x => x[0] === id); return t ? t[1] : '普通車'; }
+function etcDiscountName(id) { const t = ETC_DISCOUNTS.find(x => x[0] === (id || '')); return t ? t[1] : '割引なし'; }
+async function etcLoadData(force) {
+  if (ETC_DATA && !force) return ETC_DATA;
+  const cache = S.settings.etcTollCache && S.settings.etcTollCache.value;
+  try {
+    const r = await fetch('etc-tolls.json?ts=' + Date.now(), { cache: 'no-store' });
+    if (r && r.ok) {
+      const j = await r.json();
+      if (j && Array.isArray(j.routes)) {
+        ETC_DATA = j;
+        await idbPut('settings', { id: 'etcTollCache', key: 'etcTollCache', value: j });
+        S.settings.etcTollCache = { id: 'etcTollCache', key: 'etcTollCache', value: j };
+        return j;
+      }
+    }
+  } catch (e) {}
+  if (cache && Array.isArray(cache.routes)) { ETC_DATA = cache; return ETC_DATA; }
+  ETC_DATA = { version: '', asOf: '', routes: [], carTypes: [], discounts: [] };
+  return ETC_DATA;
+}
+async function etcSyncStores() {
+  ETC_PRESETS = await idbAll('etcPresets');
+  ETC_LEARNED = await idbAll('etcLearned');
+}
+function etcInfoLabel() {
+  const d = ETC_DATA || (S.settings.etcTollCache && S.settings.etcTollCache.value);
+  if (!d || !d.routes || !d.routes.length) return '未取得(「料金データを更新」で読み込みます)';
+  const ics = d.routes.reduce((n, r) => n + (r.ics || []).length, 0);
+  return 'v' + (d.version || '?') + ' ・ ' + (d.asOf || '') + '時点 ・ ' + d.routes.map(r => r.name).join(' / ') + '(' + ics + 'IC)';
+}
+async function etcRefresh() {
+  ETC_DATA = null;
+  await etcLoadData(true);
+  renderSettings();
+  toast('料金データを読み込みました');
+}
+function etcAllIcs() {
+  const out = [];
+  ((ETC_DATA && ETC_DATA.routes) || []).forEach(r => (r.ics || []).forEach(ic => { if (!out.some(x => x.ic === ic)) out.push({ ic: ic, route: r.name }); }));
+  return out;
+}
+function etcFare(entry, exit, car, discount) {
+  if (!entry || !exit || entry === exit) return null;
+  const k = entry + '|' + exit, rk = exit + '|' + entry, disc = discount || '';
+  const lv = ETC_LEARNED.find(x => x.entry === entry && x.exit === exit && x.car === car && (x.discount || '') === disc)
+    || ETC_LEARNED.find(x => x.entry === exit && x.exit === entry && x.car === car && (x.discount || '') === disc);
+  if (lv) return { price: lv.price, src: 'learned' };
+  const routes = (ETC_DATA && ETC_DATA.routes) || [];
+  for (let i = 0; i < routes.length; i++) {
+    const rt = routes[i], f = rt.fares && (rt.fares[k] || rt.fares[rk]);
+    if (f && typeof f[car] === 'number') {
+      const base = f[car];
+      if (!disc) return { price: base, src: 'table', route: rt.name };
+      const rule = ((ETC_DATA.discounts) || []).find(x => x.id === disc);
+      if (!rule) return { price: base, src: 'table', route: rt.name };
+      if (rule.cars && rule.cars.indexOf(car) < 0) return { price: base, src: 'nosupport', route: rt.name, reason: 'この車種は' + rule.name + 'の対象外です' };
+      return { price: Math.round(base * (1 - (rule.rate || 0)) / 10) * 10, src: 'calc', route: rt.name, note: rule.note || '' };
+    }
+  }
+  return null;
+}
+function etcRecalc() {
+  const c = etcCtx; if (!c) return null;
+  const f = etcFare(c.entry, c.exit, c.car, c.discount);
+  c.fare = f; c.price = f ? f.price : null; c.manual = false;
+  return f;
+}
+function etcBadgeHtml(c) {
+  if (!c.entry || !c.exit) return '';
+  if (c.manual) return '<span class="pill fb">手修正</span>';
+  const f = c.fare;
+  if (!f) return '<span class="pill ng">未確認</span>';
+  if (f.src === 'table') return '<span class="pill ok">料金表</span>';
+  if (f.src === 'learned') return '<span class="pill ok">あなたの記録</span>';
+  if (f.src === 'calc') return '<span class="pill fb">概算</span>';
+  if (f.src === 'nosupport') return '<span class="pill fb">割引対象外</span>';
+  return '';
+}
+function etcFareMsg(c) {
+  if (!c.entry || !c.exit) return '入口と出口のICを選ぶと、料金を自動で入れます。';
+  if (c.entry === c.exit) return '入口と出口が同じICです。';
+  if (c.manual) return '手修正した料金で登録します。同じ区間は次回からこの料金が自動で入ります。';
+  const f = c.fare;
+  if (!f) return 'この区間は料金データに未収録です。料金を入力すると「あなたの記録」として保存され、次回から自動で入ります。';
+  if (f.src === 'calc') return '割引後の料金は概算です(10円単位に丸め)。正確な金額は公式の料金検索でご確認ください。' + (f.note ? ' ' + f.note : '');
+  if (f.src === 'nosupport') return f.reason + '。通常料金で計算しています。';
+  if (f.src === 'learned') return '以前にあなたが入力した料金を使っています。';
+  return '公式の簡易料金表(' + (f.route || '') + ')のETC料金です。割引なし・改定前の可能性があるため、必要なら修正してください。';
+}
+async function openEtcModal() {
+  await etcLoadData();
+  await etcSyncStores();
+  etcCtx = { view: 'top', entry: '', exit: '', car: 'normal', discount: '', price: null, fare: null, manual: false, date: todayStr(), presetId: '', icq: '', icTarget: 'entry' };
+  etcRender();
+}
+function etcPresetsSorted() {
+  return ETC_PRESETS.slice().sort((a, b) => (b.useCount || 0) - (a.useCount || 0) || String(b.lastAt || '').localeCompare(String(a.lastAt || '')));
+}
+function etcCatId() {
+  const c = S.categories.filter(x => x.type === 'expense').find(x => x.name === '交通費');
+  return c ? c.id : null;
+}
+function etcPayName() { return PAY_METHODS.indexOf('クレジットカード') >= 0 ? 'クレジットカード' : PAY_METHODS[0]; }
+function etcMemo(c) {
+  const parts = [etcCarName(c.car)];
+  if (c.discount) parts.push(etcDiscountName(c.discount));
+  if (c.manual) parts.push('手修正');
+  return parts.join('・');
+}
+function etcRender() {
+  const c = etcCtx;
+  if (!c) return;
+  if (c.view === 'ic') return etcRenderIcPicker();
+  const ps = etcPresetsSorted();
+  const presetsHtml = ps.length ? ps.map(p => `<div class="lrow etc-p">
+      <div class="ico">ETC</div>
+      <div class="mid"><div class="t">${esc(p.name || (p.entry + ' → ' + p.exit))}</div>
+      <div class="d">${esc(p.entry)} → ${esc(p.exit)}${p.price ? ' ・ ' + fmtYen(p.price) : ''}${p.useCount ? ' ・ ' + p.useCount + '回' : ''}</div></div>
+      <div class="ops"><button class="btn sm primary" onclick="etcQuickReg('${p.id}')">登録</button><button class="btn sm sub" onclick="etcEditPreset('${p.id}')">編集</button></div>
+    </div>`).join('') : '<div class="hint" style="padding:6px 2px">まだプリセットがありません。「区間を選んで登録」から最初の区間を保存できます。</div>';
+  const carOpts = ETC_CAR_TYPES.map(x => `<option value="${x[0]}"${c.car === x[0] ? ' selected' : ''}>${x[1]}</option>`).join('');
+  const discChips = ETC_DISCOUNTS.map(x => `<button class="cpchip${(c.discount || '') === x[0] ? ' on' : ''}" onclick="etcSetDiscount('${x[0]}')">${x[1]}</button>`).join('');
+  const cid = etcCatId();
+  const catLabel = cid ? ((S.categories.find(x => x.id === cid) || {}).name || '交通費') : '交通費(登録時に自動作成)';
+  openModal(`<h2>ETC料金を記録 <span class="tag">高速道路</span></h2>
+    <div class="hint" style="margin:-4px 0 8px">よく使う区間は「登録」1タップ。区間を選ぶと料金表から自動で入力します。</div>
+    <b class="seclab">よく使う区間</b>
+    <div id="etc-presets">${presetsHtml}</div>
+    <b class="seclab">区間を選んで登録</b>
+    <div class="etc-ifrow"><button class="btn sub etc-ic" onclick="etcPickIc('entry')">${c.entry ? esc(c.entry) : '入口ICを選ぶ'}</button>
+      <button class="btn sm sub" onclick="etcSwap()" aria-label="入口と出口を入れ替え">⇄</button>
+      <button class="btn sub etc-ic" onclick="etcPickIc('exit')">${c.exit ? esc(c.exit) : '出口ICを選ぶ'}</button></div>
+    <div class="frow2">
+      <div><label>車種区分</label><select onchange="etcSetCar(this.value)">${carOpts}</select></div>
+      <div><label>利用日(支出日)</label><input type="date" id="etc-date" value="${esc(c.date)}"></div>
+    </div>
+    <label>割引</label>
+    <div class="cpchips" id="etc-disc">${discChips}</div>
+    <label style="margin-top:12px">料金(修正できます)</label>
+    <div class="etc-prow"><input type="number" id="etc-price" class="num" inputmode="numeric" min="0" step="10" value="${c.price != null ? c.price : ''}" placeholder="例) 1300" oninput="etcPriceInput(this.value)"><span id="etc-badge">${etcBadgeHtml(c)}</span></div>
+    <div id="etc-faremsg" class="hint" style="margin-top:6px">${esc(etcFareMsg(c))}</div>
+    <div class="row mt"><button class="btn sub" onclick="etcSavePreset()">プリセットに保存</button>
+      <button class="btn primary" onclick="etcDoRegister()">この内容で登録</button></div>
+    <div class="hint" style="margin-top:8px">登録先: ${esc(catLabel)} / ${esc(etcPayName())} ・ 変動費として記録</div>`);
+}
+function etcRenderIcPicker() {
+  const c = etcCtx, all = etcAllIcs(), q = (c.icq || '').trim().toLowerCase();
+  const list = all.filter(x => !q || x.ic.toLowerCase().indexOf(q) >= 0 || x.route.toLowerCase().indexOf(q) >= 0).slice(0, 40);
+  openModal(`<h2>${c.icTarget === 'entry' ? '入口IC' : '出口IC'}を選ぶ</h2>
+    <div class="hint" style="margin:-4px 0 8px">${all.length ? 'IC名・路線名で検索できます。' : '料金データが未取得です。設定の「料金データを更新」を実行してください。'}</div>
+    <input id="etc-icq" value="${esc(c.icq || '')}" placeholder="IC名・路線名で検索" oninput="etcIcSearch(this.value)">
+    <div id="etc-iclist" class="cplist">${list.length ? list.map(x => `<div class="lrow tap" onclick="etcSetIc('${esc(x.ic)}')"><div class="ico">IC</div><div class="mid"><div class="t">${esc(x.ic)}</div><div class="d">${esc(x.route)}</div></div></div>`).join('') : '<div class="hint" style="padding:10px 2px">該当するICがありません。</div>'}</div>
+    <button class="btn sub block mt" onclick="etcCtx.view='top';etcRender()">もどる</button>`);
+}
+function etcIcSearch(v) {
+  etcCtx.icq = v;
+  const all = etcAllIcs(), q = (v || '').trim().toLowerCase();
+  const list = all.filter(x => !q || x.ic.toLowerCase().indexOf(q) >= 0 || x.route.toLowerCase().indexOf(q) >= 0).slice(0, 40);
+  const el = document.getElementById('etc-iclist');
+  if (el) el.innerHTML = list.length ? list.map(x => `<div class="lrow tap" onclick="etcSetIc('${esc(x.ic)}')"><div class="ico">IC</div><div class="mid"><div class="t">${esc(x.ic)}</div><div class="d">${esc(x.route)}</div></div></div>`).join('') : '<div class="hint" style="padding:10px 2px">該当するICがありません。</div>';
+  const inp = document.getElementById('etc-icq'); if (inp && inp.value !== v) inp.value = v;
+}
+function etcPickIc(target) { etcCtx.icTarget = target; etcCtx.icq = ''; etcCtx.view = 'ic'; etcRender(); }
+function etcSetIc(name) {
+  const c = etcCtx, prev = c.icTarget === 'entry' ? c.entry : c.exit;
+  if (c.icTarget === 'entry') c.entry = name; else c.exit = name;
+  c.view = 'top'; c.icq = '';
+  if (name !== prev) etcRecalc();
+  etcRender();
+}
+function etcSwap() { const e = etcCtx.entry; etcCtx.entry = etcCtx.exit; etcCtx.exit = e; etcRecalc(); etcRender(); }
+function etcSetCar(v) { etcCtx.car = v; etcRecalc(); etcRender(); }
+function etcSetDiscount(v) { etcCtx.discount = v || ''; etcRecalc(); etcRender(); }
+function etcPriceInput(v) {
+  const c = etcCtx;
+  c.price = v === '' ? null : Number(v);
+  c.manual = true;
+  const b = document.getElementById('etc-badge'); if (b) b.innerHTML = etcBadgeHtml(c);
+  const m = document.getElementById('etc-faremsg'); if (m) m.textContent = etcFareMsg(c);
+}
+function etcDateVal() { const el = document.getElementById('etc-date'); return (el && el.value) || todayStr(); }
+async function etcDoRegister() {
+  const c = etcCtx;
+  if (!c || !c.entry || !c.exit) { toast('入口ICと出口ICを選んでください'); return; }
+  if (c.entry === c.exit) { toast('入口と出口が同じICです'); return; }
+  const price = Math.round(Number(c.price));
+  if (!(price > 0)) { toast('料金を入力してください'); return; }
+  let catId = etcCatId();
+  if (!catId) {
+    catId = uid();
+    await idbPut('categories', { id: catId, name: '交通費', type: 'expense', order: 99, bookId: bookId() });
+  }
+  const date = etcDateVal();
+  const tx = { id: uid(), type: 'expense', date: date, time: '', amount: price, categoryId: catId,
+    paymentMethod: etcPayName(), shop: 'ETC ' + c.entry + '→' + c.exit, item: '', shopAddr: '', shopTel: '',
+    memo: etcMemo(c), bookId: bookId(), createdAt: nowLocalTs(), updatedAt: nowLocalTs() };
+  await idbPut('txs', tx);
+  const a = activeAsset();
+  if (a && bookId() === 'main') await idbPut('reserves', { id: uid(), txId: tx.id, assetId: a.id, amount: tx.amount, status: 'pending', createdAt: nowLocalTs() });
+  if (c.manual) {
+    await idbPut('etcLearned', { id: c.entry + '|' + c.exit + '|' + c.car + '|' + (c.discount || ''), entry: c.entry, exit: c.exit, car: c.car, discount: c.discount || '', price: price, savedAt: nowLocalTs() });
+  }
+  if (c.presetId) {
+    const p = ETC_PRESETS.find(x => x.id === c.presetId);
+    if (p) await idbPut('etcPresets', Object.assign({}, p, { price: price, useCount: (p.useCount || 0) + 1, lastAt: nowLocalTs() }));
+  }
+  await loadAll();
+  closeModal();
+  toast('ETC料金を登録しました(' + fmtYen(price) + ')');
+  renderLedger(); updateMiniPrice();
+  await etcSyncStores();
+}
+async function etcQuickReg(id) {
+  const p = ETC_PRESETS.find(x => x.id === id);
+  if (!p) return;
+  etcCtx = { view: 'top', entry: p.entry, exit: p.exit, car: p.car || 'normal', discount: p.discount || '', price: null, fare: null, manual: false, date: todayStr(), presetId: p.id, icq: '', icTarget: 'entry' };
+  const f = etcRecalc();
+  if (!f && p.price) { etcCtx.price = p.price; etcCtx.manual = false; }
+  if (!(etcCtx.price > 0)) { etcCtx.manual = false; etcRender(); toast('料金を入力してください'); return; }
+  await etcDoRegister();
+}
+function etcSavePreset() {
+  const c = etcCtx;
+  if (!c.entry || !c.exit) { toast('入口ICと出口ICを選んでください'); return; }
+  openModal(`<h2>プリセットに保存</h2><label>名前</label><input id="etc-pname" value="${esc(c.entry + '→' + c.exit)}">
+    <div class="hint mt">${esc(c.entry)} → ${esc(c.exit)} ・ ${esc(etcCarName(c.car))}${c.price ? ' ・ ' + fmtYen(c.price) : ''}</div>
+    <div class="row mt"><button class="btn sub" onclick="etcRender()">もどる</button><button class="btn primary" onclick="etcApplyPresetSave()">保存</button></div>`);
+}
+async function etcApplyPresetSave() {
+  const el = document.getElementById('etc-pname');
+  const name = (el && el.value.trim()) || (etcCtx.entry + '→' + etcCtx.exit);
+  const id = 'ep_' + uid();
+  await idbPut('etcPresets', { id: id, name: name, entry: etcCtx.entry, exit: etcCtx.exit, car: etcCtx.car, discount: etcCtx.discount || '', price: etcCtx.price || 0, useCount: 0, lastAt: '', createdAt: nowLocalTs() });
+  await etcSyncStores();
+  etcCtx.presetId = id;
+  etcRender();
+  toast('プリセットを保存しました');
+}
+function etcEditPreset(id) {
+  const p = ETC_PRESETS.find(x => x.id === id); if (!p) return;
+  openModal(`<h2>プリセットを編集</h2><label>名前</label><input id="etc-pname" value="${esc(p.name || '')}">
+    <div class="hint mt">${esc(p.entry)} → ${esc(p.exit)} ・ ${esc(etcCarName(p.car))}${p.price ? ' ・ ' + fmtYen(p.price) : ''}</div>
+    <div class="row mt"><button class="btn sub" onclick="etcDeletePreset('${p.id}')">削除</button><button class="btn primary" onclick="etcApplyPresetEdit('${p.id}')">保存</button></div>
+    <button class="btn sub block mt" onclick="openEtcModal()">ETC画面にもどる</button>`);
+}
+async function etcApplyPresetEdit(id) {
+  const p = ETC_PRESETS.find(x => x.id === id); if (!p) return;
+  const el = document.getElementById('etc-pname');
+  const name = (el && el.value.trim()) || p.name;
+  await idbPut('etcPresets', Object.assign({}, p, { name: name }));
+  await etcSyncStores();
+  toast('プリセットを更新しました');
+  openEtcModal();
+}
+async function etcDeletePreset(id) {
+  await idbDel('etcPresets', id);
+  await etcSyncStores();
+  toast('プリセットを削除しました');
+  openEtcModal();
+}
+async function etcManagePresets() {
+  await etcSyncStores();
+  const ps = etcPresetsSorted();
+  openModal(`<h2>ETCプリセット</h2>
+    <div class="hint" style="margin:-4px 0 8px">よく使う区間を登録しておくと、ETC画面から1タップで支出登録できます。</div>
+    ${ps.length ? ps.map(p => `<div class="lrow etc-p"><div class="ico">ETC</div>
+      <div class="mid"><div class="t">${esc(p.name || '')}</div><div class="d">${esc(p.entry)} → ${esc(p.exit)}${p.price ? ' ・ ' + fmtYen(p.price) : ''}${p.useCount ? ' ・ ' + p.useCount + '回' : ''}</div></div>
+      <div class="ops"><button class="btn sm sub" onclick="etcEditPreset('${p.id}')">編集</button></div></div>`).join('') : '<div class="hint" style="padding:6px 2px">まだプリセットがありません。記録タブの「ETC料金を記録」から追加できます。</div>'}
+    <button class="btn sub block mt" onclick="closeModal()">閉じる</button>`);
+}
 function bdBodyHtml(id) {
   const d = bookDefaults(id);
   const exp = S.categories.filter(c => c.type === 'expense').slice().sort((a, b) => (a.order || 0) - (b.order || 0));
@@ -5474,6 +5756,14 @@ function renderSettings() {
       <div class="mid"><div class="t">${esc(b.name)}</div><div class="d">${b.id === bookId() ? '表示中' : b.id === 'main' ? 'メインの家計簿' : 'サブの家計簿'}</div></div>
       <div class="ops">${b.id === bookId() ? '' : `<button class="btn sm sub" onclick="setBook('${b.id}')">切替</button>`}${b.id === 'main' ? '' : `<button class="btn sm sub" onclick="renameBookModal('${b.id}')">改名</button><button class="btn sm sub" onclick="deleteBook('${b.id}')">削除</button>`}</div></div>`).join('')}
     <button class="btn sub block mt" onclick="openBookAdd()">＋ サブ家計簿を追加</button>
+  </div>
+  <div class="card">
+    <h2>ETC料金 <span class="tag">高速道路</span></h2>
+    <div class="hint">記録タブの「ETC料金を記録」から、入口・出口ICを選ぶと料金を自動で入力できます。登録は変動費(交通費・クレジットカード)として行われます。</div>
+    <div class="kv mt"><span class="k">料金データ</span><span class="v">${esc(etcInfoLabel())}</span></div>
+    <div class="row mt"><button class="btn sub" onclick="etcRefresh()">料金データを更新</button><button class="btn sub" onclick="etcManagePresets()">プリセット管理</button></div>
+    <div class="hint mt">料金は各高速道路会社の公式な簡易料金表から作成しています。割引・料金改定で金額が変わることがあるため、必要に応じて更新・修正してください。</div>
+    <a class="btn sub block mt" href="https://www.driveplaza.com/dp/SearchTop" target="_blank" rel="noopener">公式の料金検索を開く</a>
   </div>
   <div class="card">
     <h2>記録の初期値 <span class="tag">家計簿ごと</span></h2>
