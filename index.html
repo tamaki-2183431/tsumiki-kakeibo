@@ -1645,6 +1645,21 @@ function bookName(id) {
   const b = bookList().find(x => x.id === id);
   return b ? b.name : 'メイン';
 }
+function bookDefaults(id) {
+  const b = bookList().find(x => x.id === (id || bookId())) || {};
+  return { pay: b.defPay || '', exp: b.defCatExp || '', inc: b.defCatInc || '' };
+}
+function bookDefPay(id) {
+  const d = bookDefaults(id);
+  return PAY_METHODS.indexOf(d.pay) >= 0 ? d.pay : '';
+}
+function bookDefCat(type, id) {
+  const d = bookDefaults(id);
+  const want = type === 'income' ? d.inc : d.exp;
+  if (!want) return '';
+  const c = S.categories.find(c => c.id === want && c.type === type);
+  return c ? c.id : '';
+}
 const DEFAULT_SUB_CATEGORIES = [
   { type: 'expense', name: 'おやつ' }, { type: 'expense', name: 'おもちゃ' },
   { type: 'expense', name: '文房具' }, { type: 'expense', name: '交通費' },
@@ -1689,7 +1704,7 @@ function renameBookModal(id) {
 async function applyBookRename(id) {
   const name = document.getElementById('book-name').value.trim();
   if (!name) { toast('名前を入力してください'); return; }
-  const list = bookList().map(b => b.id === id ? { id, name } : b);
+  const list = bookList().map(b => b.id === id ? { ...b, id, name } : b);
   await idbPut('settings', { id: 'books', key: 'books', value: list });
   await loadAll(); closeModal(); renderSettings(); buildTabbar();
   toast('名前を変更しました');
@@ -2163,12 +2178,12 @@ function ledgerEntryHtml() {
     </div>
     <div class="frow2" id="tx-amountrow">
       <div id="tx-paywrap"><label>支払方法</label>
-      <select id="tx-pay" style="min-height:46px">${PAY_METHODS.map(m => `<option>${m}</option>`).join('')}</select></div>
+      <select id="tx-pay" style="min-height:46px">${PAY_METHODS.map(m => `<option${m === bookDefPay() ? ' selected' : ''}>${esc(m)}</option>`).join('')}</select></div>
       <div><label>金額 <span class="req">*必須</span></label>
       <input type="number" id="tx-amount" class="num" inputmode="numeric" min="0" step="1" placeholder="例) 1200" style="font-size:19px;font-weight:700"></div>
     </div>
     <label>カテゴリ</label>
-    <select id="tx-category" onchange="updateCatSuggest()">${catOptions('expense')}</select>
+    <select id="tx-category" onchange="updateCatSuggest()">${catOptions('expense', bookDefCat('expense'))}</select>
     <div id="cat-suggest"></div>
     <div id="tx-shopwrap">
       <label>店舗名</label>
@@ -2328,7 +2343,7 @@ function setTxType(t) {
   if (ar) ar.classList.toggle('solo', t !== 'expense');
   document.getElementById('tx-shopwrap').style.display = t === 'expense' ? '' : 'none';
   document.getElementById('ocr-btn').style.display = t === 'expense' ? '' : 'none';
-  document.querySelector('#tx-category').innerHTML = catOptions(t);
+  document.querySelector('#tx-category').innerHTML = catOptions(t, bookDefCat(t));
 }
 async function saveTx(ocrFill = null) {
   const type = document.getElementById('tx-type').value;
@@ -5425,6 +5440,29 @@ function hcReset() {
   hcSync();
   toast('初期設定に戻しました(「保存」で確定)');
 }
+function bdBodyHtml(id) {
+  const d = bookDefaults(id);
+  const exp = S.categories.filter(c => c.type === 'expense').slice().sort((a, b) => (a.order || 0) - (b.order || 0));
+  const inc = S.categories.filter(c => c.type === 'income').slice().sort((a, b) => (a.order || 0) - (b.order || 0));
+  return `<label>支払方法(支出を記録するとき)</label>
+    <select id="bd-pay"><option value="">指定なし(先頭の支払方法)</option>${PAY_METHODS.map(m => `<option${m === d.pay ? ' selected' : ''}>${esc(m)}</option>`).join('')}</select>
+    <label>支出カテゴリ</label>
+    <select id="bd-exp"><option value="">指定なし(先頭のカテゴリ)</option>${exp.map(c => `<option value="${c.id}"${c.id === d.exp ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</select>
+    <label>収入カテゴリ</label>
+    <select id="bd-inc"><option value="">指定なし(先頭のカテゴリ)</option>${inc.map(c => `<option value="${c.id}"${c.id === d.inc ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</select>
+    <button class="btn primary block mt" onclick="saveBookDefaults('${id}')">この家計簿の初期値を保存</button>`;
+}
+function saveBookDefaults(id) {
+  const pay = document.getElementById('bd-pay').value;
+  const exp = document.getElementById('bd-exp').value;
+  const inc = document.getElementById('bd-inc').value;
+  (async () => {
+    const list = bookList().map(b => b.id === id ? { ...b, defPay: pay, defCatExp: exp, defCatInc: inc } : b);
+    await idbPut('settings', { id: 'books', key: 'books', value: list });
+    await loadAll(); renderSettings();
+    toast('記録の初期値を保存しました');
+  })();
+}
 function renderSettings() {
   const a = activeAsset();
   const curs = S.currencies;
@@ -5436,6 +5474,11 @@ function renderSettings() {
       <div class="mid"><div class="t">${esc(b.name)}</div><div class="d">${b.id === bookId() ? '表示中' : b.id === 'main' ? 'メインの家計簿' : 'サブの家計簿'}</div></div>
       <div class="ops">${b.id === bookId() ? '' : `<button class="btn sm sub" onclick="setBook('${b.id}')">切替</button>`}${b.id === 'main' ? '' : `<button class="btn sm sub" onclick="renameBookModal('${b.id}')">改名</button><button class="btn sm sub" onclick="deleteBook('${b.id}')">削除</button>`}</div></div>`).join('')}
     <button class="btn sub block mt" onclick="openBookAdd()">＋ サブ家計簿を追加</button>
+  </div>
+  <div class="card">
+    <h2>記録の初期値 <span class="tag">家計簿ごと</span></h2>
+    <div class="hint">「${esc(bookName(bookId()))}」の家計簿で、収支を記録するときに最初から選ばれている支払方法とカテゴリを決められます。別の家計簿の分は、上の「家計簿の切替」で切り替えてから設定してください。</div>
+    <div id="bd-body">${bdBodyHtml(bookId())}</div>
   </div>
   <div class="card">
     <h2>表示モード <span class="tag">家計簿のみ / つみたて</span> ${hbtn('qa-mode')}</h2>
