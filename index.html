@@ -428,6 +428,8 @@ details.flash summary{color:var(--asset)}
 .after .diff{color:var(--asset);font-weight:700;font-variant-numeric:tabular-nums}
 .chk{width:22px;height:22px;border-radius:50%;border:1.5px solid var(--line2);flex-shrink:0;display:flex;align-items:center;justify-content:center;font-size:12px;color:#fff}
 .lrow.selrow .chk{background:var(--asset);border-color:var(--asset)}
+.lrow .chk.part{background:var(--line2);border-color:var(--line2);color:var(--sub)}
+.lrow.allrow{border-bottom:1px solid var(--line2);border-radius:0 0 10px 10px}
 .lrow.selrow{outline:1.5px solid var(--asset);outline-offset:-1.5px;border-radius:10px;background:var(--surface2)}
 .lrow.drop-above{box-shadow:0 -2px 0 0 var(--asset)}
 .lrow.drop-below{box-shadow:0 2px 0 0 var(--asset)}
@@ -1536,13 +1538,13 @@ function renderHome() {
   <div class="card">
     <h2>家計の入力 ${hbtn('qa-home')}</h2>
     <div class="actgrid">
-      <button class="bigact main" onclick="quickOcr()">
+      ${entryOptOn('receipt') ? `<button class="bigact main" onclick="quickOcr()">
         <svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="14" r="3.5"/></svg>
-        レシートを撮影して登録<span class="s">タップ → カメラ → 自動で読み取り</span></button>
-      <button class="bigact sub" onclick="openTsvModal()">
+        レシートを撮影して登録<span class="s">タップ → カメラ → 自動で読み取り</span></button>` : ''}
+      ${entryOptOn('tsv') ? `<button class="bigact sub" onclick="openTsvModal()">
         <svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>
-        TSVを貼り付けて登録<span class="s">他のAIの読み取り結果から</span></button>
-      <button class="bigact sub" onclick="quickManual()">
+        TSVを貼り付けて登録<span class="s">他のAIの読み取り結果から</span></button>` : ''}
+      <button class="bigact ${entryOptOn('receipt') ? 'sub' : 'main'}" onclick="quickManual()">
         <svg viewBox="0 0 24 24"><path d="M13 5l6 6L9 21H3v-6z"/><path d="M11 7l6 6"/></svg>
         手入力で登録<span class="s">金額だけでもOK</span></button>
     </div>
@@ -2205,9 +2207,9 @@ function ledgerEntryHtml() {
     <input type="text" id="tx-memo" placeholder="任意">
     <div id="ocr-area"></div>
     <button class="btn primary block mt" onclick="saveTx()">登録する</button>
-    <button class="btn sub block mt" id="ocr-btn" onclick="ocrStart()">レシートを読み取る(支出のみ)</button>
-    <button class="btn sub block mt" onclick="openEtcModal()">ETC料金を記録</button>
-    <button class="btn sub block mt" onclick="openTsvModal()">TSVを貼り付けて登録</button>
+    ${entryOptOn('receipt') ? '<button class="btn sub block mt" id="ocr-btn" onclick="ocrStart()">レシートを読み取る(支出のみ)</button>' : ''}
+    ${entryOptOn('etc') ? '<button class="btn sub block mt" onclick="openEtcModal()">ETC料金を記録</button>' : ''}
+    ${entryOptOn('tsv') ? '<button class="btn sub block mt" onclick="openTsvModal()">TSVを貼り付けて登録</button>' : ''}
     ${assetModeOn() ? '<div class="notebox">支出を登録すると、同額が自動的に資産の「未購入の合計」として積み上がります。</div>' : ''}
   </div>
   <div class="card">
@@ -4246,6 +4248,8 @@ function renderAsset() {
   const pendTotal = pend.reduce((s, r) => s + r.amount, 0);
   const selList = pend.filter(r => xrpSel.has(r.id));
   const selTotal = selList.reduce((s, r) => s + r.amount, 0);
+  const pendAllOn = pend.length > 0 && pend.every(r => xrpSel.has(r.id));
+  const pendSomeOn = pend.some(r => xrpSel.has(r.id));
 
   markTouchedOrders();
   const gapBuy = o => { const r = Number(o.rate) || 0; return price > 0 && r > 0 ? Math.abs(price - r) / r : Infinity; };
@@ -4346,7 +4350,10 @@ function renderAsset() {
   </section>`;
 
   /* 未注文 */
-  const pendBody = pend.map(r => {
+  const pendBody = (pend.length ? `<div class="lrow tap allrow" id="xa-pend-all" onclick="togglePendAll()">
+      <div class="chk${pendAllOn ? '' : pendSomeOn ? ' part' : ''}">${pendAllOn ? '✓' : pendSomeOn ? '−' : ''}</div>
+      <div class="mid"><div class="t">全て選択</div><div class="d">${pendAllOn ? 'タップで全解除' : `未注文 ${pend.length}件をすべて選ぶ`}</div></div>
+      <div class="amt">${fmtYen(pendTotal)}</div></div>` : '') + pend.map(r => {
     const t = S.txs.find(x => x.id === r.txId) || {};
     const on = xrpSel.has(r.id);
     return `<div class="lrow tap${on ? ' selrow' : ''}" onclick="togglePend('${r.id}')">
@@ -4559,6 +4566,13 @@ async function loadXrpChart(a) {
 /* --- 保有 --- */
 /* --- 未注文(家計簿の支出から) --- */
 function togglePend(id) { if (xrpSel.has(id)) xrpSel.delete(id); else xrpSel.add(id); renderAsset(); }
+function togglePendAll() {
+  const ordered = new Set(S.purchaseOrders.filter(o => (o.status || 'open') === 'open' && (o.reserveIds || []).length).flatMap(o => o.reserveIds || []));
+  const pend = [...pendingReserves()].filter(r => !ordered.has(r.id));
+  if (!pend.length) return;
+  if (pend.every(r => xrpSel.has(r.id))) pend.forEach(r => xrpSel.delete(r.id)); else pend.forEach(r => xrpSel.add(r.id));
+  renderAsset();
+}
 /* --- 買い注文(買い注文中) --- */
 function orderLowRef(o, a) {
   const pc = S.priceCache[a.id] || {};
@@ -5504,17 +5518,27 @@ function etcFare(entry, exit, car, discount) {
     const rt = routes[i], f = rt.fares && (rt.fares[k] || rt.fares[rk]);
     if (f && typeof f[car] === 'number') {
       const base = f[car];
-      if (!disc) return { price: base, src: 'table', route: rt.name };
+      const rnote = rt.note || '';
+      if (!disc) return { price: base, src: 'table', route: rt.name, rnote: rnote };
+      if (rt.discounts && rt.discounts.indexOf(disc) < 0) return { price: base, src: 'nosupport', route: rt.name, reason: 'この路線に' + etcDiscountName(disc) + 'はありません', rnote: rnote };
       const rule = ((ETC_DATA.discounts) || []).find(x => x.id === disc);
-      if (!rule) return { price: base, src: 'table', route: rt.name };
-      if (rule.cars && rule.cars.indexOf(car) < 0) return { price: base, src: 'nosupport', route: rt.name, reason: 'この車種は' + rule.name + 'の対象外です' };
-      return { price: Math.round(base * (1 - (rule.rate || 0)) / 10) * 10, src: 'calc', route: rt.name, note: rule.note || '' };
+      if (!rule) return { price: base, src: 'table', route: rt.name, rnote: rnote };
+      if (rule.cars && rule.cars.indexOf(car) < 0) return { price: base, src: 'nosupport', route: rt.name, reason: 'この車種は' + rule.name + 'の対象外です', rnote: rnote };
+      return { price: Math.round(base * (1 - (rule.rate || 0)) / 10) * 10, src: 'calc', route: rt.name, note: rule.note || '', rnote: rnote };
     }
   }
   return null;
 }
+function etcDiscList(entry, exit) {
+  if (!entry || !exit) return ETC_DISCOUNTS;
+  const k = entry + '|' + exit, rk = exit + '|' + entry;
+  const rt = ((ETC_DATA && ETC_DATA.routes) || []).find(r => r.discounts && r.fares && (r.fares[k] || r.fares[rk]));
+  if (!rt) return ETC_DISCOUNTS;
+  return ETC_DISCOUNTS.filter(x => x[0] === '' || rt.discounts.indexOf(x[0]) >= 0);
+}
 function etcRecalc() {
   const c = etcCtx; if (!c) return null;
+  if (c.discount && etcDiscList(c.entry, c.exit).map(x => x[0]).indexOf(c.discount) < 0) c.discount = '';
   const f = etcFare(c.entry, c.exit, c.car, c.discount);
   c.fare = f; c.price = f ? f.price : null; c.manual = false;
   return f;
@@ -5537,9 +5561,9 @@ function etcFareMsg(c) {
   const f = c.fare;
   if (!f) return 'この区間は料金データに未収録です。料金を入力すると「あなたの記録」として保存され、次回から自動で入ります。';
   if (f.src === 'calc') return '割引後の料金は概算です(10円単位に丸め)。正確な金額は公式の料金検索でご確認ください。' + (f.note ? ' ' + f.note : '');
-  if (f.src === 'nosupport') return f.reason + '。通常料金で計算しています。';
+  if (f.src === 'nosupport') return f.reason + '。割引なしの料金で計算しています。' + (f.rnote ? ' ' + f.rnote : '');
   if (f.src === 'learned') return '以前にあなたが入力した料金を使っています。';
-  return '公式の簡易料金表(' + (f.route || '') + ')のETC料金です。割引なし・改定前の可能性があるため、必要なら修正してください。';
+  return '料金表(' + (f.route || '') + ')のETC料金です。改定前の可能性があるため、必要なら修正してください。' + (f.rnote ? ' ' + f.rnote : '');
 }
 async function openEtcModal() {
   await etcLoadData();
@@ -5573,7 +5597,7 @@ function etcRender() {
       <div class="ops"><button class="btn sm primary" onclick="etcQuickReg('${p.id}')">登録</button><button class="btn sm sub" onclick="etcEditPreset('${p.id}')">編集</button></div>
     </div>`).join('') : '<div class="hint" style="padding:6px 2px">まだプリセットがありません。「区間を選んで登録」から最初の区間を保存できます。</div>';
   const carOpts = ETC_CAR_TYPES.map(x => `<option value="${x[0]}"${c.car === x[0] ? ' selected' : ''}>${x[1]}</option>`).join('');
-  const discChips = ETC_DISCOUNTS.map(x => `<button class="cpchip${(c.discount || '') === x[0] ? ' on' : ''}" onclick="etcSetDiscount('${x[0]}')">${x[1]}</button>`).join('');
+  const discChips = etcDiscList(c.entry, c.exit).map(x => `<button class="cpchip${(c.discount || '') === x[0] ? ' on' : ''}" onclick="etcSetDiscount('${x[0]}')">${x[1]}</button>`).join('');
   const cid = etcCatId();
   const catLabel = cid ? ((S.categories.find(x => x.id === cid) || {}).name || '交通費') : '交通費(登録時に自動作成)';
   openModal(`<h2>ETC料金を記録 <span class="tag">高速道路</span></h2>
@@ -5745,6 +5769,20 @@ function saveBookDefaults(id) {
     toast('記録の初期値を保存しました');
   })();
 }
+/* 記録方法ボタンの表示切替(設定) */
+const ENTRY_OPTS = [
+  ['receipt', 'レシートを読み取る', '記録タブの「レシートを読み取る」とホームの「レシートを撮影して登録」'],
+  ['etc', 'ETC料金を記録', '記録タブの「ETC料金を記録」'],
+  ['tsv', 'TSVを貼り付けて登録', '記録タブの「TSVを貼り付けて登録」とホームの「TSVを貼り付けて登録」']
+];
+function entryOptOn(k) { const v = S.settings['entryOpt_' + k]; return !(v && v.value === false); }
+async function toggleEntryOpt(k) {
+  const rec = { id: 'entryOpt_' + k, key: 'entryOpt_' + k, value: !entryOptOn(k) };
+  await idbPut('settings', rec);
+  S.settings[rec.key] = rec;
+  renderSettings();
+  toast((rec.value ? '表示にしました: ' : '非表示にしました: ') + (ENTRY_OPTS.find(e => e[0] === k) || ['', ''])[1]);
+}
 function renderSettings() {
   const a = activeAsset();
   const curs = S.currencies;
@@ -5769,6 +5807,13 @@ function renderSettings() {
     <h2>記録の初期値 <span class="tag">家計簿ごと</span></h2>
     <div class="hint">「${esc(bookName(bookId()))}」の家計簿で、収支を記録するときに最初から選ばれている支払方法とカテゴリを決められます。別の家計簿の分は、上の「家計簿の切替」で切り替えてから設定してください。</div>
     <div id="bd-body">${bdBodyHtml(bookId())}</div>
+  </div>
+  <div class="card">
+    <h2>登録方法ボタン <span class="tag">表示 / 非表示</span></h2>
+    <div class="hint">使わない登録方法のボタンを隠せます。「登録する」と「手入力で登録」は常に表示します。ホーム画面と記録タブの両方に反映されます。</div>
+    ${ENTRY_OPTS.map(([k, label, desc]) => `<div class="lrow"><div class="ico${entryOptOn(k) ? ' buy' : ''}">${entryOptOn(k) ? '表' : '隠'}</div>
+      <div class="mid"><div class="t">${esc(label)}</div><div class="d">${esc(desc)}</div></div>
+      <div class="ops"><button class="btn sm ${entryOptOn(k) ? 'sub' : 'primary'}" onclick="toggleEntryOpt('${k}')">${entryOptOn(k) ? '表示中' : '非表示'}</button></div></div>`).join('')}
   </div>
   <div class="card">
     <h2>表示モード <span class="tag">家計簿のみ / つみたて</span> ${hbtn('qa-mode')}</h2>
