@@ -2380,6 +2380,15 @@ async function saveTx(ocrFill = null) {
     await upsertShop(tx.shop, tx.shopAddr, tx.shopTel);
     const a = activeAsset();
     if (a && bookId() === 'main') await idbPut('reserves', { id: uid(), txId: tx.id, assetId: a.id, amount: tx.amount, status: 'pending', createdAt: nowLocalTs() });
+    if (window._etcPending && String(tx.shop || '').indexOf('ETC ') === 0) {
+      const p = window._etcPending; window._etcPending = null;
+      if (p.manual) await idbPut('etcLearned', { id: p.entry + '|' + p.exit + '|' + p.car + '|' + (p.discount || ''), entry: p.entry, exit: p.exit, car: p.car, discount: p.discount || '', price: tx.amount, savedAt: nowLocalTs() });
+      if (p.presetId) {
+        const pr = (typeof ETC_PRESETS !== 'undefined' && ETC_PRESETS || []).find(x => x.id === p.presetId);
+        if (pr) await idbPut('etcPresets', Object.assign({}, pr, { price: tx.amount, useCount: (pr.useCount || 0) + 1, lastAt: nowLocalTs() }));
+      }
+      await etcSyncStores();
+    }
   }
   await loadAll();
   if (ocrFill) ocrFill(tx);
@@ -5594,14 +5603,14 @@ function etcRender() {
       <div class="ico">ETC</div>
       <div class="mid"><div class="t">${esc(p.name || (p.entry + ' → ' + p.exit))}</div>
       <div class="d">${esc(p.entry)} → ${esc(p.exit)}${p.price ? ' ・ ' + fmtYen(p.price) : ''}${p.useCount ? ' ・ ' + p.useCount + '回' : ''}</div></div>
-      <div class="ops"><button class="btn sm primary" onclick="etcQuickReg('${p.id}')">登録</button><button class="btn sm sub" onclick="etcEditPreset('${p.id}')">編集</button></div>
+      <div class="ops"><button class="btn sm primary" onclick="etcQuickReg('${p.id}')">入力</button><button class="btn sm sub" onclick="etcEditPreset('${p.id}')">編集</button></div>
     </div>`).join('') : '<div class="hint" style="padding:6px 2px">まだプリセットがありません。「区間を選んで登録」から最初の区間を保存できます。</div>';
   const carOpts = ETC_CAR_TYPES.map(x => `<option value="${x[0]}"${c.car === x[0] ? ' selected' : ''}>${x[1]}</option>`).join('');
   const discChips = etcDiscList(c.entry, c.exit).map(x => `<button class="cpchip${(c.discount || '') === x[0] ? ' on' : ''}" onclick="etcSetDiscount('${x[0]}')">${x[1]}</button>`).join('');
   const cid = etcCatId();
   const catLabel = cid ? ((S.categories.find(x => x.id === cid) || {}).name || '交通費') : '交通費(登録時に自動作成)';
   openModal(`<h2>ETC料金を記録 <span class="tag">高速道路</span></h2>
-    <div class="hint" style="margin:-4px 0 8px">よく使う区間は「登録」1タップ。区間を選ぶと料金表から自動で入力します。</div>
+    <div class="hint" style="margin:-4px 0 8px">よく使う区間は「登録」1タップ。区間を選ぶと料金表から自動で入力します。どちらも押すと記録タブの支出フォームに内容が入り、確認して「登録する」で登録します。</div>
     <b class="seclab">よく使う区間</b>
     <div id="etc-presets">${presetsHtml}</div>
     <b class="seclab">区間を選んで登録</b>
@@ -5618,8 +5627,8 @@ function etcRender() {
     <div class="etc-prow"><input type="number" id="etc-price" class="num" inputmode="numeric" min="0" step="10" value="${c.price != null ? c.price : ''}" placeholder="例) 1300" oninput="etcPriceInput(this.value)"><span id="etc-badge">${etcBadgeHtml(c)}</span></div>
     <div id="etc-faremsg" class="hint" style="margin-top:6px">${esc(etcFareMsg(c))}</div>
     <div class="row mt"><button class="btn sub" onclick="etcSavePreset()">プリセットに保存</button>
-      <button class="btn primary" onclick="etcDoRegister()">この内容で登録</button></div>
-    <div class="hint" style="margin-top:8px">登録先: ${esc(catLabel)} / ${esc(etcPayName())} ・ 変動費として記録</div>`);
+      <button class="btn primary" onclick="etcDoRegister()">この内容を入力フォームに反映</button></div>
+    <div class="hint" style="margin-top:8px">反映先: ${esc(catLabel)} / ${esc(etcPayName())} ・ 変動費として入力</div>`);
 }
 function etcRenderIcPicker() {
   const c = etcCtx, all = etcAllIcs(), q = (c.icq || '').trim().toLowerCase();
@@ -5667,26 +5676,27 @@ async function etcDoRegister() {
   if (!catId) {
     catId = uid();
     await idbPut('categories', { id: catId, name: '交通費', type: 'expense', order: 99, bookId: bookId() });
+    await loadAll();
   }
   const date = etcDateVal();
-  const tx = { id: uid(), type: 'expense', date: date, time: '', amount: price, categoryId: catId,
-    paymentMethod: etcPayName(), shop: 'ETC ' + c.entry + '→' + c.exit, item: '', shopAddr: '', shopTel: '',
-    memo: etcMemo(c), bookId: bookId(), createdAt: nowLocalTs(), updatedAt: nowLocalTs() };
-  await idbPut('txs', tx);
-  const a = activeAsset();
-  if (a && bookId() === 'main') await idbPut('reserves', { id: uid(), txId: tx.id, assetId: a.id, amount: tx.amount, status: 'pending', createdAt: nowLocalTs() });
-  if (c.manual) {
-    await idbPut('etcLearned', { id: c.entry + '|' + c.exit + '|' + c.car + '|' + (c.discount || ''), entry: c.entry, exit: c.exit, car: c.car, discount: c.discount || '', price: price, savedAt: nowLocalTs() });
-  }
-  if (c.presetId) {
-    const p = ETC_PRESETS.find(x => x.id === c.presetId);
-    if (p) await idbPut('etcPresets', Object.assign({}, p, { price: price, useCount: (p.useCount || 0) + 1, lastAt: nowLocalTs() }));
-  }
-  await loadAll();
+  window._etcPending = { entry: c.entry, exit: c.exit, car: c.car, discount: c.discount || '', manual: !!c.manual, presetId: c.presetId || '' };
   closeModal();
-  toast('ETC料金を登録しました(' + fmtYen(price) + ')');
-  renderLedger(); updateMiniPrice();
-  await etcSyncStores();
+  go('ledger'); S.ledgerTab = 'entry'; renderLedger();
+  setTxType('expense');
+  document.getElementById('tx-date').value = date;
+  if (document.getElementById('tx-time')) document.getElementById('tx-time').value = '';
+  document.getElementById('tx-amount').value = price;
+  const cs = document.getElementById('tx-category'); if (cs) cs.value = catId;
+  document.getElementById('tx-pay').value = etcPayName();
+  document.getElementById('tx-shop').value = 'ETC ' + c.entry + '→' + c.exit;
+  if (document.getElementById('tx-item')) document.getElementById('tx-item').value = '';
+  if (document.getElementById('tx-addr')) document.getElementById('tx-addr').value = '';
+  if (document.getElementById('tx-tel')) document.getElementById('tx-tel').value = '';
+  document.getElementById('tx-memo').value = etcMemo(c);
+  const area = document.getElementById('ocr-area');
+  if (area) area.innerHTML = '<div class="okbox">ETCの料金をフォームに反映しました。時刻や日付を確認して「登録する」を押してください(' + esc(c.entry) + ' → ' + esc(c.exit) + ' ・ ' + esc(etcCarName(c.car)) + ')</div>';
+  if (typeof updateCatSuggest === 'function') updateCatSuggest();
+  toast('フォームに反映しました');
 }
 async function etcQuickReg(id) {
   const p = ETC_PRESETS.find(x => x.id === id);
@@ -5740,7 +5750,7 @@ async function etcManagePresets() {
   await etcSyncStores();
   const ps = etcPresetsSorted();
   openModal(`<h2>ETCプリセット</h2>
-    <div class="hint" style="margin:-4px 0 8px">よく使う区間を登録しておくと、ETC画面から1タップで支出登録できます。</div>
+    <div class="hint" style="margin:-4px 0 8px">よく使う区間を登録しておくと、ETC画面から1タップで支出フォームに入力できます。</div>
     ${ps.length ? ps.map(p => `<div class="lrow etc-p"><div class="ico">ETC</div>
       <div class="mid"><div class="t">${esc(p.name || '')}</div><div class="d">${esc(p.entry)} → ${esc(p.exit)}${p.price ? ' ・ ' + fmtYen(p.price) : ''}${p.useCount ? ' ・ ' + p.useCount + '回' : ''}</div></div>
       <div class="ops"><button class="btn sm sub" onclick="etcEditPreset('${p.id}')">編集</button></div></div>`).join('') : '<div class="hint" style="padding:6px 2px">まだプリセットがありません。記録タブの「ETC料金を記録」から追加できます。</div>'}
@@ -5797,7 +5807,7 @@ function renderSettings() {
   </div>
   <div class="card">
     <h2>ETC料金 <span class="tag">高速道路</span></h2>
-    <div class="hint">記録タブの「ETC料金を記録」から、入口・出口ICを選ぶと料金を自動で入力できます。登録は変動費(交通費・クレジットカード)として行われます。</div>
+    <div class="hint">記録タブの「ETC料金を記録」から、入口・出口ICを選ぶと料金を自動で計算し、記録タブの支出フォームに内容を入れます。時刻や日付を確認して「登録する」で登録します(交通費・クレジットカード)。</div>
     <div class="kv mt"><span class="k">料金データ</span><span class="v">${esc(etcInfoLabel())}</span></div>
     <div class="row mt"><button class="btn sub" onclick="etcRefresh()">料金データを更新</button><button class="btn sub" onclick="etcManagePresets()">プリセット管理</button></div>
     <div class="hint mt">料金は各高速道路会社の公式な簡易料金表から作成しています。割引・料金改定で金額が変わることがあるため、必要に応じて更新・修正してください。</div>
