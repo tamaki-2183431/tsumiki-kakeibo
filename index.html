@@ -10,7 +10,7 @@
 <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
 <meta name="apple-mobile-web-app-title" content="つみき">
 <title>つみき家計簿</title>
-<meta name="app-version" content="2026.12.31-12:54">
+<meta name="app-version" content="2026.12.31-17:20">
 <style>
 :root{
   --hdr-bg:#1f2b26; --hdr-fg:#f2f5f3;
@@ -283,7 +283,7 @@ body.modal-open{overflow:hidden}
 .cycrow>b{flex:0 0 34px;color:var(--sub);font-size:11px;font-weight:700;padding-top:1px}
 .cycrow>span{flex:1;min-width:0}
 /* splash (起動ロゴアニメーション) */
-#splash{position:fixed;inset:0;z-index:9999;background:#f8f6f0;display:flex;align-items:center;justify-content:center;transition:opacity .3s ease;will-change:opacity}
+#splash{position:fixed;inset:0;z-index:9999;background:#f8f6f0;display:flex;align-items:center;justify-content:center;transition:opacity .3s ease;will-change:opacity;pointer-events:none}
 #splash.out{opacity:0;pointer-events:none}
 #splash .splash-logo{width:62vw;max-width:480px;display:block}
 #splash svg{width:100%;height:auto;display:block}
@@ -6211,13 +6211,23 @@ try { Object.assign(window, { Core, S, STORES, activeAsset, pendingTotal, pendin
   try { reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) {}
   var hold = reduce ? 600 : 2050;   // アニメーション尺 + 余韻(0.05s)
   var fade = 300;
-  setTimeout(function () {
+  var ended = false;
+  function endSplash() {
+    if (ended) return;
+    ended = true;
     el.classList.add('out');
     setTimeout(function () {
       if (el.parentNode) el.parentNode.removeChild(el);
       document.body.classList.remove('splashing');
     }, fade + 60);
-  }, hold);
+  }
+  var holdTimer = setTimeout(endSplash, hold);
+  function skipSplash() { if (ended) return; clearTimeout(holdTimer); endSplash(); }
+  try {
+    window.addEventListener('pointerdown', skipSplash, { once: true, passive: true });
+    window.addEventListener('touchstart', skipSplash, { once: true, passive: true });
+    window.addEventListener('keydown', skipSplash, { once: true });
+  } catch (e) {}
 })();
 </script>
 <!-- build-retrigger: 2026-11-23 -->
