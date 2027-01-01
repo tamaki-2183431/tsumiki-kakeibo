@@ -10,7 +10,7 @@
 <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
 <meta name="apple-mobile-web-app-title" content="つみき">
 <title>つみき家計簿</title>
-<meta name="app-version" content="2026.12.31-17:20">
+<meta name="app-version" content="2027.01.01-21:44">
 <style>
 :root{
   --hdr-bg:#1f2b26; --hdr-fg:#f2f5f3;
@@ -3140,7 +3140,7 @@ function aibSummary() {
 function openAiBudget() {
   aibState();
   openModal(`<h2>AI予算シミュレーター</h2>
-    <div class="hint" style="margin:-4px 0 10px">AIと相談しながら、あなたの生活に合った月間予算を作成できます。</div>
+    <div class="hint" style="margin:-4px 0 10px">① 下の「AIに共有する」または「コピー」で依頼文をAIに渡す → ② 返ってきたJSONを「AIが作ったJSONを取り込む」から貼り付ける、の順で月間予算を作れます。</div>
     <div id="aib-body"></div>`);
   aibRender();
 }
@@ -3158,7 +3158,7 @@ function aibRender() {
       <textarea id="aib-prev" readonly rows="9"></textarea></details>
     <div class="row mt"><button class="btn primary" onclick="aibShare()">AIに共有する</button>
       <button class="btn sub" onclick="aibCopy()">コピー</button></div>
-    <button class="btn sub block mt" onclick="openBudgetImport()">AIが作ったJSONを取り込む</button>`;
+    <button class="btn sub block mt" onclick="openBudgetImport()">AIが作ったJSONを取り込む（② 貼り付け）</button>`;
   const ta = document.getElementById('aib-prev');
   if (ta) ta.value = aibPrompt();
 }
@@ -3189,8 +3189,8 @@ function aibFallback() {
 }
 /* --- 予算JSONの取り込み --- */
 function openBudgetImport() {
-  openModal(`<h2>予算JSONの取り込み</h2>
-    <div class="hint" style="margin:-4px 0 8px">AIが出力したJSONを貼り付けてください。取り込み前に内容を確認できます。</div>
+  openModal(`<h2>AIの予算JSONを取り込む</h2>
+    <div class="hint" style="margin:-4px 0 8px">AIが出力した予算JSONを貼り付けて「内容を確認」→「この内容で適用」。コードブロック記号(バッククォート3つ)は外してから貼り付けてください。</div>
     <textarea id="bj-text" rows="8" placeholder='{"app":"tsumiki","schemaVersion":1,"data":{"settings":[{"id":"budgets","key":"budgets","value":{"...":15000}}]}}'></textarea>
     <button class="btn sub block mt" onclick="bjValidate()">内容を確認</button>
     <div id="bj-preview"></div>
@@ -3262,7 +3262,7 @@ function openBudgetModal() {
   openModal(`<h2>カテゴリ予算(月額)</h2>
     <div class="hint" style="margin-bottom:8px">1ヶ月の上限額。空欄または0は「予算なし」です。</div>
     <div class="bavgrow"><button class="btn sub sm" onclick="fillBudgetAverages()">過去の平均を入れる</button><span class="hint">直近6ヶ月の平均</span></div>
-    <div class="bavgrow"><button class="btn sub sm" onclick="openAiBudget()">AIに相談</button><span class="hint">対話で予算を設計</span></div>
+    <div class="bavgrow"><button class="btn sub sm" onclick="openAiBudget()">AIに相談・取り込み</button><span class="hint">AIと対話して予算を作り、Jsonで取り込む</span></div>
     ${cats.map(c => `<div class="binput"><span>${esc(c.name)}</span>
       <input type="number" inputmode="numeric" min="0" step="500" data-cat="${c.id}" value="${cur[c.id] || ''}" placeholder="0" oninput="bupdTotal()"></div>`).join('')}
     <button class="btn sub block mt" onclick="closeModal();S.ledgerTab='cats';go('ledger')">カテゴリを編集</button>
@@ -3393,17 +3393,17 @@ function ledgerAnalysisCardHtml(ym) {
       <div class="stat"><div class="l">記録日数</div><div class="v">${days}<small>日</small></div></div>
       ${budLimit > 0
         ? `<div class="stat" onclick="openBudgetModal()" style="cursor:pointer"><div class="l">予算の残り</div><div class="v ${budRem < 0 ? 'spend' : ''}">${fmtYen(budRem)}</div><div style="display:flex;align-items:center;gap:6px;margin-top:5px"><div class="btrack" style="flex:1"><i class="${budPct > 100 ? 'over' : ''}" style="width:${Math.min(100, budPct)}%"></i></div><span class="s" style="margin:0;white-space:nowrap">消化${budPct}%</span></div><div class="s" style="white-space:nowrap">${fmtYen(budSpent, false)} / ${fmtYen(budLimit)}</div></div>`
-        : `<div class="stat" onclick="openBudgetModal()" style="cursor:pointer"><div class="l">予算</div><div class="v" style="font-size:15px;font-weight:600;color:var(--sub);padding:4px 0 2px">未設定</div><div class="s">タップで予算を決める</div></div>`}
+        : `<div class="stat" onclick="openBudgetModal()" style="cursor:pointer"><div class="l">予算</div><div class="v" style="font-size:15px;font-weight:600;color:var(--sub);padding:4px 0 2px">未設定</div><div class="s">タップで予算を決める(AI相談・取り込み可)</div></div>`}
     </div>
     <b class="seclab">カテゴリ予算 <small>タップで編集</small>${hbtn('qa-budget')}</b>
     ${bRows.length === 0
       ? `<div class="hint" style="margin-bottom:8px">カテゴリごとの月予算を決めると、消化率と超過アラートがここに出ます。</div>
-         <button class="btn sm sub" onclick="openBudgetModal()">予算を設定</button>`
+         <button class="btn sm sub" onclick="openBudgetModal()">予算を設定(AIに相談も)</button>`
       : bRows.map(r => `<div class="brow" onclick="openBudgetModal()">
           <div class="bhead"><span>${esc(catName(r.id))}</span><b class="${r.pct > 100 ? 'over' : ''}">${r.pct}%</b></div>
           <div class="btrack"><i class="${r.pct > 100 ? 'over' : ''}" style="width:${Math.min(100, r.pct)}%"></i></div>
           <div class="bsub">${fmtYen(r.c)} / ${fmtYen(r.limit)}${r.over > 0 ? ` ・ <b class="over">超過 ${fmtYen(r.over)}</b>` : ` ・ 残り ${fmtYen(r.limit - r.c)}`}</div>
-        </div>`).join('') + `<button class="btn sm sub mt" onclick="openBudgetModal()">予算を編集</button>`}
+        </div>`).join('') + `<button class="btn sm sub mt" onclick="openBudgetModal()">予算を編集(AIに相談も)</button>`}
     <b class="seclab">見えてきたこと</b>
     ${tips.slice(0, 4).map(t => `<div class="tip"><div class="t">${t.t}</div><div class="d">${t.d}</div></div>`).join('')}
     <div class="hint" style="margin-top:10px">カテゴリ別の金額と前月比は「内訳」タブ、6ヶ月の流れは「推移」タブで確認できます。</div>
