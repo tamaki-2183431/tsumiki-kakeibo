@@ -10,7 +10,7 @@
 <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
 <meta name="apple-mobile-web-app-title" content="つみき">
 <title>つみき家計簿</title>
-<meta name="app-version" content="2027.01.02-10:16">
+<meta name="app-version" content="2027.01.02-17:02">
 <style>
 :root{
   --hdr-bg:#1f2b26; --hdr-fg:#f2f5f3;
@@ -2363,15 +2363,18 @@ function recentTxHtml(list) {
   }).join('');
 }
 function setTxType(t) {
-  document.getElementById('tx-type').value = t;
-  document.getElementById('seg-exp').classList.toggle('on', t === 'expense');
-  document.getElementById('seg-inc').classList.toggle('on', t === 'income');
-  document.getElementById('tx-paywrap').style.display = t === 'expense' ? '' : 'none';
-  const ar = document.getElementById('tx-amountrow');
+  const g = (id) => document.getElementById(id);
+  const ty = g('tx-type'); if (!ty) return;
+  ty.value = t;
+  const se = g('seg-exp'), si = g('seg-inc');
+  if (se) se.classList.toggle('on', t === 'expense');
+  if (si) si.classList.toggle('on', t === 'income');
+  const pw = g('tx-paywrap'); if (pw) pw.style.display = t === 'expense' ? '' : 'none';
+  const ar = g('tx-amountrow');
   if (ar) ar.classList.toggle('solo', t !== 'expense');
-  document.getElementById('tx-shopwrap').style.display = t === 'expense' ? '' : 'none';
-  document.getElementById('ocr-btn').style.display = t === 'expense' ? '' : 'none';
-  document.querySelector('#tx-category').innerHTML = catOptions(t, bookDefCat(t));
+  const sw = g('tx-shopwrap'); if (sw) sw.style.display = t === 'expense' ? '' : 'none';
+  const ob = g('ocr-btn'); if (ob) ob.style.display = t === 'expense' ? '' : 'none';
+  const cs = g('tx-category'); if (cs) cs.innerHTML = catOptions(t, bookDefCat(t));
 }
 async function saveTx(ocrFill = null) {
   const type = document.getElementById('tx-type').value;
