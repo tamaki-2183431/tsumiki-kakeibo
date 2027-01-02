@@ -1,0 +1,9 @@
+{
+  "name": "tsumiki-kakeibo",
+  "private": true,
+  "description": "つみき家計簿 — release guard scripts (no build step; the app is index.html)",
+  "scripts": {
+    "guard": "node scripts/check-release.mjs",
+    "test": "node --test"
+  }
+}

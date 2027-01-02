@@ -1,0 +1,19 @@
+name: release-guard
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Release guard (no tamago-friends files / wrangler.jsonc / dist)
+        run: node scripts/check-release.mjs
+      - name: Release guard tests
+        run: node --test

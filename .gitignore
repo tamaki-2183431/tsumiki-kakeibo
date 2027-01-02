@@ -1,0 +1,18 @@
+# Release guard: never commit files that belong to tamago-friends or that
+# override the Cloudflare Pages config (the 2027-01-01 / 2027-01-02 outage).
+/wrangler.jsonc
+/wrangler.json
+/dist/
+node_modules/
+
+# tamago-friends top-level entries (see scripts/check-release.mjs)
+/sw.js
+/_headers
+/robots.txt
+/guide.html
+/parent.html
+/css/
+/js/
+/data/
+/assets/
+/vendor/

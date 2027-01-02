@@ -10,7 +10,7 @@
 <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
 <meta name="apple-mobile-web-app-title" content="つみき">
 <title>つみき家計簿</title>
-<meta name="app-version" content="2027.01.02-10:16">
+<meta name="app-version" content="__APP_VERSION__">
 <style>
 :root{
   --hdr-bg:#1f2b26; --hdr-fg:#f2f5f3;
@@ -1151,8 +1151,8 @@ async function copyText(txt) {
 'use strict';
 /* ================= IndexedDB ================= */
 const DB_NAME = 'tsumiki-db';
-const DB_VER = 3;
-const STORES = ['settings', 'categories', 'fixedCosts', 'txs', 'reserves', 'currencies', 'priceCache', 'purchaseOrders', 'purchases', 'sales', 'sellOrders', 'etcPresets', 'etcLearned'];
+const DB_VER = 4;
+const STORES = ['settings', 'categories', 'fixedCosts', 'txs', 'reserves', 'currencies', 'priceCache', 'purchaseOrders', 'purchases', 'sales', 'sellOrders', 'etcPresets', 'etcLearned', 'transitPresets', 'transitLearned'];
 
 let _db = null;
 function idbOpen() {
@@ -2227,6 +2227,7 @@ function ledgerEntryHtml() {
     <button class="btn primary block mt" onclick="saveTx()">登録する</button>
     ${entryOptOn('receipt') ? '<button class="btn sub block mt" id="ocr-btn" onclick="ocrStart()">レシートを読み取る(支出のみ)</button>' : ''}
     ${entryOptOn('etc') ? '<button class="btn sub block mt" onclick="openEtcModal()">ETC料金を記録</button>' : ''}
+    ${entryOptOn('transit') ? '<button class="btn sub block mt" onclick="openTransitModal()">公共交通を記録(バス・モノレール)</button>' : ''}
     ${entryOptOn('tsv') ? '<button class="btn sub block mt" onclick="openTsvModal()">TSVを貼り付けて登録</button>' : ''}
     ${assetModeOn() ? '<div class="notebox">支出を登録すると、同額が自動的に資産の「未購入の合計」として積み上がります。</div>' : ''}
   </div>
@@ -2406,6 +2407,15 @@ async function saveTx(ocrFill = null) {
         if (pr) await idbPut('etcPresets', Object.assign({}, pr, { price: tx.amount, useCount: (pr.useCount || 0) + 1, lastAt: nowLocalTs() }));
       }
       await etcSyncStores();
+    }
+    if (window._transitPending && /^(バス |ゆいレール )/.test(String(tx.shop || ''))) {
+      const tp = window._transitPending; window._transitPending = null;
+      if (tp.manual && tp.learnId) await idbPut('transitLearned', { id: tp.learnId, kind: tp.kind, routeIdx: tp.routeIdx == null ? -1 : tp.routeIdx, from: tp.from, to: tp.to, price: tx.amount, savedAt: nowLocalTs() });
+      if (tp.presetId) {
+        const tpr = (typeof TRANSIT_PRESETS !== 'undefined' && TRANSIT_PRESETS || []).find(x => x.id === tp.presetId);
+        if (tpr) await idbPut('transitPresets', Object.assign({}, tpr, { price: tx.amount, useCount: (tpr.useCount || 0) + 1, lastAt: nowLocalTs() }));
+      }
+      await transitSyncStores();
     }
   }
   await loadAll();
@@ -5757,6 +5767,335 @@ async function etcManagePresets() {
       <div class="ops"><button class="btn sm sub" onclick="etcEditPreset('${p.id}')">編集</button></div></div>`).join('') : '<div class="hint" style="padding:6px 2px">まだプリセットがありません。記録タブの「ETC料金を記録」から追加できます。</div>'}
     <button class="btn sub block mt" onclick="closeModal()">閉じる</button>`);
 }
+/* ================= 公共交通(バス・モノレール) ================= */
+let TRANSIT_DATA = null, TRANSIT_PRESETS = [], TRANSIT_LEARNED = [], TRANSIT_CTX = null;
+const TRANSIT_STATION_KANA = ['なはくうこう','あかみね','おろく','おうのやまこうえん','つぼがわ','あさひばし','けんちょうまえ','みえばし','まかし','あさと','おもろまち','ふるじま','しりつびょういんまえ','ぎぼ','しゅり','いしみね','きょうづか','うらそえまえだ','てだこうらにし'];
+function trKana(v) { return String(v || '').replace(/[\u30a1-\u30f6]/g, c => String.fromCharCode(c.charCodeAt(0) - 0x60)).toLowerCase(); }
+async function transitLoadData(force) {
+  if (TRANSIT_DATA && !force) return TRANSIT_DATA;
+  const cache = S.settings.transitCache && S.settings.transitCache.value;
+  try {
+    const r = await fetch('transit-okinawa.json?ts=' + Date.now(), { cache: 'no-store' });
+    if (r && r.ok) {
+      const j = await r.json();
+      if (j && j.monorail && j.bus && Array.isArray(j.monorail.stations) && Array.isArray(j.bus.stops)) {
+        TRANSIT_DATA = j;
+        await idbPut('settings', { id: 'transitCache', key: 'transitCache', value: j });
+        S.settings.transitCache = { id: 'transitCache', key: 'transitCache', value: j };
+        return j;
+      }
+    }
+  } catch (e) {}
+  if (cache && cache.monorail && cache.bus && Array.isArray(cache.monorail.stations)) { TRANSIT_DATA = cache; return TRANSIT_DATA; }
+  TRANSIT_DATA = { version: '', asOf: '', note: '', monorail: { stations: [], fares: {} }, bus: { ops: [], stops: [], routes: [] } };
+  return TRANSIT_DATA;
+}
+function transitDataObj() { return TRANSIT_DATA || (S.settings.transitCache && S.settings.transitCache.value) || null; }
+async function transitSyncStores() { TRANSIT_PRESETS = await idbAll('transitPresets'); TRANSIT_LEARNED = await idbAll('transitLearned'); }
+function transitInfoLabel() {
+  const d = transitDataObj();
+  if (!d || !d.monorail || !d.bus || !d.monorail.stations || !d.monorail.stations.length) return '未取得(「データを更新」で読み込みます)';
+  return 'v' + (d.version || '?') + ' ・ ' + (d.asOf || '') + '時点 ・ モノレール' + d.monorail.stations.length + '駅 / バス' + d.bus.ops.length + '社 ' + d.bus.routes.length + '系統・' + d.bus.stops.length + '停留所';
+}
+async function transitRefresh() { TRANSIT_DATA = null; await transitLoadData(true); renderSettings(); toast('公共交通データを読み込みました'); }
+function transitPresetsSorted() { return TRANSIT_PRESETS.slice().sort((a, b) => (b.useCount || 0) - (a.useCount || 0) || String(b.lastAt || '').localeCompare(String(a.lastAt || ''))); }
+function transitPayName() { return PAY_METHODS.indexOf('現金') >= 0 ? '現金' : PAY_METHODS[0]; }
+function transitStopName(i) { const d = transitDataObj(); const x = d && d.bus.stops[i]; return x ? x[0] : ''; }
+function transitStopOp(i) { const d = transitDataObj(); const x = d && d.bus.stops[i]; return x && d.bus.ops[x[3]] ? d.bus.ops[x[3]] : ''; }
+function transitStopRc(i) { const d = transitDataObj(); const x = d && d.bus.stops[i]; return x ? (x[4] || 0) : 0; }
+function transitBusCandidates(fromIdx, toIdx) {
+  const d = transitDataObj(); if (!d || !d.bus) return [];
+  const fn = transitStopName(fromIdx), tn = transitStopName(toIdx);
+  if (!fn || !tn || fn === tn) return [];
+  const nm = i => transitStopName(i);
+  const out = [];
+  (d.bus.routes || []).forEach((r, ri) => {
+    for (const seq of (r.dirs || [])) {
+      let a = -1, b = -1;
+      for (let i = 0; i < seq.length; i++) {
+        const s = nm(seq[i]);
+        if (a < 0) { if (s === fn) a = i; continue; }
+        if (s === tn) { b = i; break; }
+      }
+      if (a >= 0 && b > a) { out.push({ ri: ri, no: r.no || '', name: r.name || '', op: d.bus.ops[r.op] || '', hop: b - a, total: seq.length }); break; }
+    }
+  });
+  return out.sort((x, y) => x.hop - y.hop || String(x.no).localeCompare(String(y.no)));
+}
+function trFromName(c) { return c.kind === 'monorail' ? String(c.from || '') : transitStopName(c.from); }
+function trToName(c) { return c.kind === 'monorail' ? String(c.to || '') : transitStopName(c.to); }
+function transitHasFrom(c) { return c.from != null && c.from !== ''; }
+function transitHasTo(c) { return c.to != null && c.to !== ''; }
+async function openTransitModal() {
+  await transitLoadData();
+  await transitSyncStores();
+  TRANSIT_CTX = { view: 'top', kind: 'monorail', from: '', to: '', routeIdx: null, routeNo: '', routeName: '', opName: '', price: null, fare: null, manual: false, date: todayStr(), presetId: '', pickTarget: 'from', pickQ: '', cands: [] };
+  transitRecalc();
+  transitRender();
+}
+function transitRecalc() {
+  const c = TRANSIT_CTX; if (!c) return;
+  const d = transitDataObj() || { monorail: { fares: {} }, bus: { stops: [], routes: [] } };
+  c.cands = [];
+  if (c.kind === 'monorail') {
+    c.fare = null;
+    if (c.from && c.to && c.from !== c.to) {
+      const t = (d.monorail.fares || {})[c.from + '|' + c.to] || (d.monorail.fares || {})[c.to + '|' + c.from];
+      const lv = TRANSIT_LEARNED.find(x => x.kind === 'monorail' && x.from === c.from && x.to === c.to);
+      if (lv) c.fare = { price: lv.price, src: 'learned' };
+      else if (typeof t === 'number') c.fare = { price: t, src: 'table' };
+    }
+    if (c.fare && !c.manual) c.price = c.fare.price;
+  } else {
+    if (transitHasFrom(c) && transitHasTo(c) && c.from !== c.to) c.cands = transitBusCandidates(c.from, c.to);
+    c.fare = null;
+    if (transitHasFrom(c) && transitHasTo(c)) {
+      const rid = c.routeIdx == null ? -1 : c.routeIdx;
+      const lv = TRANSIT_LEARNED.find(x => x.kind === 'bus' && (x.routeIdx == null ? -1 : x.routeIdx) === rid && x.from === c.from && x.to === c.to);
+      if (lv) { c.fare = { price: lv.price, src: 'learned' }; if (!c.manual) c.price = lv.price; }
+      else if (!c.manual) c.price = null;
+    }
+  }
+}
+function transitBadgeHtml(c) {
+  if (c.kind === 'monorail') {
+    if (!c.from || !c.to || c.from === c.to) return '';
+    if (c.manual) return '<span class="pill fb">手修正</span>';
+    if (c.fare && c.fare.src === 'table') return '<span class="pill ok">運賃表</span>';
+    if (c.fare && c.fare.src === 'learned') return '<span class="pill ok">あなたの記録</span>';
+    return '<span class="pill ng">未確認</span>';
+  }
+  if (!transitHasFrom(c) || !transitHasTo(c) || c.from === c.to) return '';
+  if (c.manual) return '<span class="pill fb">手入力</span>';
+  if (c.fare && c.fare.src === 'learned') return '<span class="pill ok">あなたの記録</span>';
+  return '<span class="pill fb">手入力</span>';
+}
+function transitFareMsg(c) {
+  if (c.kind === 'monorail') {
+    if (!c.from || !c.to) return '乗車駅と降車駅を選ぶと、駅間の運賃(大人)を自動で入れます。';
+    if (c.from === c.to) return '乗車駅と降車駅が同じです。';
+    if (c.manual) return '修正した運賃で登録します。同じ区間は次回からこの運賃が自動で入ります。';
+    const f = c.fare;
+    if (!f) return 'この区間の運賃はデータにありません。運賃を入力すると次回から自動で入ります。';
+    if (f.src === 'learned') return '以前にあなたが入力した運賃を使っています。';
+    return 'ゆいレールの駅間運賃(大人)です。こども運賃・定期・回数券は別途ご確認ください。';
+  }
+  if (!transitHasFrom(c) || !transitHasTo(c)) return '乗車バス停と降車バス停を選ぶと、その区間を通る系統を表示します。';
+  if (c.from === c.to) return '乗車と降車のバス停が同じです。';
+  if (c.routeIdx == null) return 'この区間を通る系統がデータにありません(那覇バス・琉球バス交通は未収録)。系統名はメモに残せます。運賃を入力して登録できます。';
+  if (c.manual) return '入力した運賃で登録します。同じ区間・系統は次回からこの運賃が自動で入ります。';
+  if (c.fare && c.fare.src === 'learned') return '以前にあなたが入力した運賃を使っています。';
+  return 'バスの運賃は距離で変わるため自動計算できません。運賃を入力すると、同じ区間・系統は次回から自動で入ります。';
+}
+function transitPresetRow(p) {
+  const fn = p.fromName || (p.kind === 'monorail' ? p.from : transitStopName(p.from));
+  const tn = p.toName || (p.kind === 'monorail' ? p.to : transitStopName(p.to));
+  return `<div class="lrow etc-p"><div class="ico">${p.kind === 'monorail' ? '駅' : 'バス'}</div>
+      <div class="mid"><div class="t">${esc(p.name || (fn + ' → ' + tn))}</div>
+      <div class="d">${esc(fn)} → ${esc(tn)}${p.kind === 'bus' && p.routeNo ? ' ・ ' + esc(p.routeNo) + '系統' : ''}${p.price ? ' ・ ' + fmtYen(p.price) : ''}${p.useCount ? ' ・ ' + p.useCount + '回' : ''}</div></div>
+      <div class="ops"><button class="btn sm primary" onclick="transitQuickReg('${p.id}')">入力</button><button class="btn sm sub" onclick="transitEditPreset('${p.id}')">編集</button></div>
+    </div>`;
+}
+function transitRender() {
+  const c = TRANSIT_CTX; if (!c) return;
+  if (c.view === 'pick') return transitRenderPick();
+  const ps = transitPresetsSorted();
+  const presetsHtml = ps.length ? ps.map(transitPresetRow).join('') : '<div class="hint" style="padding:6px 2px">まだプリセットがありません。「区間を選んで登録」から最初の区間を保存できます。</div>';
+  const isMono = c.kind === 'monorail';
+  const fromLabel = isMono ? (c.from ? esc(String(c.from)) : '乗車駅を選ぶ') : (transitHasFrom(c) ? esc(transitStopName(c.from)) : '乗車バス停を選ぶ');
+  const toLabel = isMono ? (c.to ? esc(String(c.to)) : '降車駅を選ぶ') : (transitHasTo(c) ? esc(transitStopName(c.to)) : '降車バス停を選ぶ');
+  let candHtml = '';
+  if (!isMono) {
+    if (!transitHasFrom(c) || !transitHasTo(c)) candHtml = '<div class="hint" style="margin-top:8px">乗車・降車のバス停を選ぶと、その区間を通る系統が出ます。</div>';
+    else if (c.from === c.to) candHtml = '<div class="hint" style="margin-top:8px">乗車と降車のバス停が同じです。</div>';
+    else if (!c.cands.length) candHtml = '<div class="hint" style="margin-top:8px">この区間を通る系統がデータにありません(那覇バス・琉球バス交通は未収録)。このまま運賃を入力して登録できます。</div>';
+    else candHtml = '<b class="seclab" style="margin-top:12px">この区間を通る系統 <small>タップで選択</small></b>' + c.cands.slice(0, 12).map(x => `<div class="lrow tap" style="border:1px solid ${c.routeIdx === x.ri ? 'var(--accent,#0a7)' : 'transparent'};border-radius:12px" onclick="transitSetRoute(${x.ri})"><div class="ico">${esc(x.no || '系')}</div><div class="mid"><div class="t">${esc(x.no ? x.no + '系統 ' : '')}${esc(x.name)}</div><div class="d">${esc(x.op)} ・ 乗車から${x.hop}停留所${c.routeIdx === x.ri ? ' ・ 選択中' : ''}</div></div></div>`).join('');
+  }
+  const candByIdx = c.cands.find(x => x.ri === c.routeIdx);
+  openModal(`<h2>公共交通を記録 <span class="tag">バス・モノレール</span></h2>
+    <div class="hint" style="margin:-4px 0 8px">よく使う区間は「入力」1タップ。区間を選ぶと記録タブの支出フォームに内容が入り、確認して「登録する」で登録します。${isMono ? 'モノレールは駅間の運賃を自動で入れます。' : 'バスの運賃は入力すると次回から自動で入ります。'}</div>
+    <b class="seclab">よく使う区間</b>
+    <div id="tr-presets">${presetsHtml}</div>
+    <b class="seclab">区間を選んで登録</b>
+    <div class="cpchips" style="margin-bottom:8px"><button class="cpchip${isMono ? ' on' : ''}" onclick="transitSetKind('monorail')">モノレール</button><button class="cpchip${!isMono ? ' on' : ''}" onclick="transitSetKind('bus')">バス</button></div>
+    <div class="etc-ifrow"><button class="btn sub etc-ic" onclick="transitPick('from')">${fromLabel}</button>
+      <button class="btn sm sub" onclick="transitSwap()" aria-label="乗車と降車を入れ替え">⇄</button>
+      <button class="btn sub etc-ic" onclick="transitPick('to')">${toLabel}</button></div>
+    ${candHtml}
+    <div class="frow2">
+      <div><label>${isMono ? '運賃(大人・修正できます)' : '運賃(円・修正できます)'}</label>
+        <div class="etc-prow"><input type="number" id="tr-price" class="num" inputmode="numeric" min="0" step="10" value="${c.price != null ? c.price : ''}" placeholder="${isMono ? '例) 360' : '例) 580'}" oninput="transitPriceInput(this.value)"><span id="tr-badge">${transitBadgeHtml(c)}</span></div></div>
+      <div><label>利用日(支出日)</label><input type="date" id="tr-date" value="${esc(c.date)}"></div>
+    </div>
+    <div id="tr-faremsg" class="hint" style="margin-top:6px">${esc(transitFareMsg(c))}</div>
+    <div class="row mt"><button class="btn sub" onclick="transitSavePreset()">プリセットに保存</button>
+      <button class="btn primary" onclick="transitDoRegister()">この内容を入力フォームに反映</button></div>
+    <div class="hint" style="margin-top:8px">反映先: ${esc(etcCatId() ? ((S.categories.find(x => x.id === etcCatId()) || {}).name || '交通費') : '交通費(登録時に自動作成)')} / ${esc(transitPayName())} ・ 変動費として入力${!isMono && candByIdx ? ' ・ 選択中の系統: ' + esc(candByIdx.no) + '系統 ' + esc(candByIdx.name) : ''}</div>`);
+}
+function transitPickListHtml(q) {
+  const c = TRANSIT_CTX, d = transitDataObj() || { monorail: { stations: [] }, bus: { stops: [] } };
+  const qq = String(q || '').trim(), qk = trKana(qq);
+  if (c.kind === 'monorail') {
+    const rows = (d.monorail.stations || []).map((nm, i) => ({ i: i, nm: nm })).filter(x => !qq || x.nm.indexOf(qq) >= 0 || trKana(x.nm).indexOf(qk) >= 0 || (TRANSIT_STATION_KANA[x.i] || '').indexOf(qk) >= 0);
+    return rows.length ? rows.map(x => `<div class="lrow tap" onclick="transitSetPick(${x.i})"><div class="ico">駅</div><div class="mid"><div class="t">${esc(x.nm)}</div><div class="d">ゆいレール ・ ${TRANSIT_STATION_KANA[x.i] || ''}</div></div></div>`).join('') : '<div class="hint" style="padding:10px 2px">該当する駅がありません。</div>';
+  }
+  const hits = [];
+  const st = d.bus.stops || [];
+  for (let i = 0; i < st.length; i++) {
+    const nm = st[i][0];
+    if (!qq || nm.indexOf(qq) >= 0 || trKana(nm).indexOf(qk) >= 0) hits.push(i);
+    if (hits.length >= 60) break;
+  }
+  return hits.length ? hits.map(i => `<div class="lrow tap" onclick="transitSetPick(${i})"><div class="ico">停</div><div class="mid"><div class="t">${esc(transitStopName(i))}</div><div class="d">${esc(transitStopOp(i))}${transitStopRc(i) ? ' ・ ' + transitStopRc(i) + '系統' : ''}</div></div></div>`).join('') : '<div class="hint" style="padding:10px 2px">該当するバス停がありません。</div>';
+}
+function transitRenderPick() {
+  const c = TRANSIT_CTX;
+  const isMono = c.kind === 'monorail';
+  openModal(`<h2>${c.pickTarget === 'from' ? '乗車' : '降車'}${isMono ? '駅' : 'バス停'}を選ぶ</h2>
+    <div class="hint" style="margin:-4px 0 8px">${isMono ? '駅名で検索できます(ひらがなも可)。' : '停留所名で検索できます。よく使われる停留所が上に出ます。'}</div>
+    <input id="tr-pick-q" value="${esc(c.pickQ || '')}" placeholder="${isMono ? '例) 首里 / しゅり' : '例) 那覇バスターミナル / おもろまち'}" oninput="transitPickSearch(this.value)">
+    <div id="tr-pick-list" class="cplist">${transitPickListHtml(c.pickQ)}</div>
+    <button class="btn sub block mt" onclick="TRANSIT_CTX.view='top';transitRender()">もどる</button>`);
+}
+function transitPickSearch(v) { const c = TRANSIT_CTX; if (!c) return; c.pickQ = v; const el = document.getElementById('tr-pick-list'); if (el) el.innerHTML = transitPickListHtml(v); }
+function transitPick(target) { const c = TRANSIT_CTX; if (!c) return; c.pickTarget = target; c.pickQ = ''; c.view = 'pick'; transitRender(); }
+function transitSetKind(k) {
+  const c = TRANSIT_CTX; if (!c) return;
+  c.kind = k; c.from = ''; c.to = ''; c.routeIdx = null; c.routeNo = ''; c.routeName = ''; c.opName = '';
+  c.price = null; c.manual = false; c.presetId = ''; c.view = 'top'; c.pickQ = '';
+  transitRecalc(); transitRender();
+}
+function transitSwap() {
+  const c = TRANSIT_CTX; if (!c) return;
+  const f = c.from; c.from = c.to; c.to = f; c.manual = false;
+  transitRecalc(); transitRender();
+}
+function transitSetPick(v) {
+  const c = TRANSIT_CTX; if (!c) return;
+  const d = transitDataObj() || { monorail: { stations: [] }, bus: { stops: [] } };
+  const val = c.kind === 'monorail' ? (d.monorail.stations[v] || '') : v;
+  if (c.pickTarget === 'from') c.from = val; else c.to = val;
+  c.view = 'top'; c.pickQ = ''; c.manual = false; c.price = null; c.routeIdx = null; c.routeNo = ''; c.routeName = ''; c.opName = '';
+  if (c.kind === 'bus') {
+    transitRecalc();
+    if (c.cands.length === 1) { const x = c.cands[0]; c.routeIdx = x.ri; c.routeNo = x.no; c.routeName = x.name; c.opName = x.op; transitRecalc(); }
+  } else transitRecalc();
+  transitRender();
+}
+function transitSetRoute(ri) {
+  const c = TRANSIT_CTX; if (!c) return;
+  const x = (c.cands || []).find(y => y.ri === ri); if (!x) return;
+  c.routeIdx = x.ri; c.routeNo = x.no; c.routeName = x.name; c.opName = x.op; c.manual = false; c.price = null;
+  transitRecalc(); transitRender();
+}
+function transitPriceInput(v) {
+  const c = TRANSIT_CTX; if (!c) return;
+  c.price = v === '' ? null : Number(v); c.manual = true;
+  const b = document.getElementById('tr-badge'); if (b) b.innerHTML = transitBadgeHtml(c);
+  const m = document.getElementById('tr-faremsg'); if (m) m.textContent = transitFareMsg(c);
+}
+function transitDateVal() { const el = document.getElementById('tr-date'); return (el && el.value) || todayStr(); }
+function transitLearnId(c) { return c.kind === 'monorail' ? ('m|' + c.from + '|' + c.to) : ('b|' + (c.routeIdx == null ? -1 : c.routeIdx) + '|' + c.from + '|' + c.to); }
+async function transitDoRegister() {
+  const c = TRANSIT_CTX; if (!c) return;
+  if (c.kind === 'monorail') {
+    if (!c.from || !c.to) { toast('乗車駅と降車駅を選んでください'); return; }
+    if (c.from === c.to) { toast('乗車駅と降車駅が同じです'); return; }
+  } else {
+    if (!transitHasFrom(c) || !transitHasTo(c)) { toast('乗車バス停と降車バス停を選んでください'); return; }
+    if (c.from === c.to) { toast('乗車と降車のバス停が同じです'); return; }
+  }
+  const price = Math.round(Number(c.price));
+  if (!(price > 0)) { toast('運賃を入力してください'); return; }
+  let catId = etcCatId();
+  if (!catId) { catId = uid(); await idbPut('categories', { id: catId, name: '交通費', type: 'expense', order: 99, bookId: bookId() }); await loadAll(); }
+  const date = transitDateVal();
+  const fn = trFromName(c), tn = trToName(c);
+  const shop = c.kind === 'monorail' ? ('ゆいレール ' + fn + '→' + tn) : ('バス ' + (c.routeNo ? c.routeNo + '系統 ' : '') + fn + '→' + tn);
+  const memo = c.kind === 'monorail' ? ('モノレール' + (c.manual ? '・手修正' : '')) : ((c.routeNo ? '系統' + c.routeNo + ' ' + (c.routeName || '') : '路線バス') + (c.opName ? '・' + c.opName : '') + (c.manual ? '・手入力' : ''));
+  const trLearn = !!c.manual || !(c.fare && (c.fare.src === 'learned' || c.fare.src === 'table'));
+  window._transitPending = { kind: c.kind, routeIdx: c.routeIdx == null ? null : c.routeIdx, from: c.from, to: c.to, manual: trLearn, presetId: c.presetId || '', learnId: transitLearnId(c) };
+  closeModal();
+  go('ledger'); S.ledgerTab = 'entry'; renderLedger();
+  setTxType('expense');
+  document.getElementById('tx-date').value = date;
+  if (document.getElementById('tx-time')) document.getElementById('tx-time').value = '';
+  document.getElementById('tx-amount').value = price;
+  const cs = document.getElementById('tx-category'); if (cs) cs.value = catId;
+  document.getElementById('tx-pay').value = transitPayName();
+  document.getElementById('tx-shop').value = shop;
+  if (document.getElementById('tx-item')) document.getElementById('tx-item').value = '';
+  if (document.getElementById('tx-addr')) document.getElementById('tx-addr').value = '';
+  if (document.getElementById('tx-tel')) document.getElementById('tx-tel').value = '';
+  document.getElementById('tx-memo').value = memo;
+  const area = document.getElementById('ocr-area');
+  if (area) area.innerHTML = '<div class="okbox">公共交通の運賃をフォームに反映しました。時刻や日付を確認して「登録する」を押してください(' + esc(fn) + ' → ' + esc(tn) + ' ・ ' + esc(c.kind === 'monorail' ? 'ゆいレール' : (c.routeNo ? c.routeNo + '系統' : '路線バス')) + ')</div>';
+  if (typeof updateCatSuggest === 'function') updateCatSuggest();
+  toast('フォームに反映しました');
+}
+async function transitQuickReg(id) {
+  const p = TRANSIT_PRESETS.find(x => x.id === id); if (!p) return;
+  TRANSIT_CTX = { view: 'top', kind: p.kind, from: p.from, to: p.to, routeIdx: p.routeIdx == null ? null : p.routeIdx, routeNo: p.routeNo || '', routeName: p.routeName || '', opName: p.opName || '', price: null, fare: null, manual: false, date: todayStr(), presetId: p.id, pickTarget: 'from', pickQ: '', cands: [] };
+  transitRecalc();
+  if (!(TRANSIT_CTX.price > 0) && p.price > 0) TRANSIT_CTX.price = p.price;
+  if (!(TRANSIT_CTX.price > 0)) { TRANSIT_CTX.presetId = ''; transitRender(); toast('運賃を入力してください'); return; }
+  await transitDoRegister();
+}
+function transitSavePreset() {
+  const c = TRANSIT_CTX; if (!c) return;
+  const okFrom = c.kind === 'monorail' ? !!c.from : transitHasFrom(c), okTo = c.kind === 'monorail' ? !!c.to : transitHasTo(c);
+  if (!okFrom || !okTo || c.from === c.to) { toast('区間を選んでください'); return; }
+  const fn = trFromName(c), tn = trToName(c);
+  const def = c.kind === 'monorail' ? (fn + '→' + tn) : ((c.routeNo ? c.routeNo + '系統 ' : 'バス ') + fn + '→' + tn);
+  openModal(`<h2>プリセットに保存</h2><label>名前</label><input id="tr-pname" value="${esc(def)}">
+    <div class="hint mt">${esc(fn)} → ${esc(tn)} ・ ${esc(c.kind === 'monorail' ? 'ゆいレール' : ('路線バス' + (c.routeNo ? ' ' + c.routeNo + '系統' : '')))}${c.price ? ' ・ ' + fmtYen(c.price) : ''}</div>
+    <div class="row mt"><button class="btn sub" onclick="transitRender()">もどる</button><button class="btn primary" onclick="transitApplyPresetSave()">保存</button></div>`);
+}
+async function transitApplyPresetSave() {
+  const c = TRANSIT_CTX; if (!c) return;
+  const el = document.getElementById('tr-pname');
+  const fn = trFromName(c), tn = trToName(c);
+  const name = (el && el.value.trim()) || (fn + '→' + tn);
+  const id = 'tp_' + uid();
+  await idbPut('transitPresets', { id: id, name: name, kind: c.kind, from: c.from, to: c.to, fromName: fn, toName: tn, routeIdx: c.kind === 'bus' && c.routeIdx != null ? c.routeIdx : null, routeNo: c.routeNo || '', routeName: c.routeName || '', opName: c.opName || '', price: c.price || 0, useCount: 0, lastAt: '', createdAt: nowLocalTs() });
+  await transitSyncStores();
+  c.presetId = id;
+  transitRender();
+  toast('プリセットを保存しました');
+}
+function transitEditPreset(id) {
+  const p = TRANSIT_PRESETS.find(x => x.id === id); if (!p) return;
+  const fn = p.fromName || (p.kind === 'monorail' ? p.from : transitStopName(p.from));
+  const tn = p.toName || (p.kind === 'monorail' ? p.to : transitStopName(p.to));
+  openModal(`<h2>プリセットを編集</h2><label>名前</label><input id="tr-pname" value="${esc(p.name || '')}">
+    <div class="hint mt">${esc(fn)} → ${esc(tn)} ・ ${esc(p.kind === 'monorail' ? 'ゆいレール' : ('路線バス' + (p.routeNo ? ' ' + p.routeNo + '系統' : '')))}${p.price ? ' ・ ' + fmtYen(p.price) : ''}</div>
+    <div class="row mt"><button class="btn sub" onclick="transitDeletePreset('${p.id}')">削除</button><button class="btn primary" onclick="transitApplyPresetEdit('${p.id}')">保存</button></div>
+    <button class="btn sub block mt" onclick="openTransitModal()">公共交通画面にもどる</button>`);
+}
+async function transitApplyPresetEdit(id) {
+  const p = TRANSIT_PRESETS.find(x => x.id === id); if (!p) return;
+  const el = document.getElementById('tr-pname');
+  const name = (el && el.value.trim()) || p.name;
+  await idbPut('transitPresets', Object.assign({}, p, { name: name }));
+  await transitSyncStores();
+  toast('プリセットを更新しました');
+  openTransitModal();
+}
+async function transitDeletePreset(id) {
+  await idbDel('transitPresets', id);
+  await transitSyncStores();
+  toast('プリセットを削除しました');
+  openTransitModal();
+}
+async function transitManagePresets() {
+  await transitLoadData();
+  await transitSyncStores();
+  const ps = transitPresetsSorted();
+  openModal(`<h2>公共交通プリセット</h2>
+    <div class="hint" style="margin:-4px 0 8px">よく使う区間を登録しておくと、公共交通画面から1タップで支出フォームに入力できます。</div>
+    ${ps.length ? ps.map(p => transitPresetRow(p).replace(/<div class="ops">[\s\S]*?<\/div>/, '<div class="ops"><button class="btn sm sub" onclick="transitEditPreset(\'' + p.id + '\')">編集</button></div>')).join('') : '<div class="hint" style="padding:6px 2px">まだプリセットがありません。記録タブの「公共交通を記録(バス・モノレール)」から追加できます。</div>'}
+    <button class="btn sub block mt" onclick="closeModal()">閉じる</button>`);
+}
 function bdBodyHtml(id) {
   const d = bookDefaults(id);
   const exp = S.categories.filter(c => c.type === 'expense').slice().sort((a, b) => (a.order || 0) - (b.order || 0));
@@ -5784,6 +6123,7 @@ function saveBookDefaults(id) {
 const ENTRY_OPTS = [
   ['receipt', 'レシートを読み取る', '記録タブの「レシートを読み取る」とホームの「レシートを撮影して登録」'],
   ['etc', 'ETC料金を記録', '記録タブの「ETC料金を記録」'],
+  ['transit', '公共交通を記録', '記録タブの「公共交通を記録（バス・モノレール）」'],
   ['tsv', 'TSVを貼り付けて登録', '記録タブの「TSVを貼り付けて登録」とホームの「TSVを貼り付けて登録」']
 ];
 function entryOptOn(k) { const v = S.settings['entryOpt_' + k]; return !(v && v.value === false); }
@@ -5813,6 +6153,13 @@ function renderSettings() {
     <div class="row mt"><button class="btn sub" onclick="etcRefresh()">料金データを更新</button><button class="btn sub" onclick="etcManagePresets()">プリセット管理</button></div>
     <div class="hint mt">料金は各高速道路会社の公式な簡易料金表から作成しています。割引・料金改定で金額が変わることがあるため、必要に応じて更新・修正してください。</div>
     <a class="btn sub block mt" href="https://www.driveplaza.com/dp/SearchTop" target="_blank" rel="noopener">公式の料金検索を開く</a>
+  </div>
+  <div class="card">
+    <h2>公共交通 <span class="tag">バス・モノレール</span></h2>
+    <div class="hint">記録タブの「公共交通を記録(バス・モノレール)」から、モノレールは駅名、バスは停留所名で検索して区間を選ぶと、記録タブの支出フォームに内容が入ります。よく使う区間はプリセット保存で1タップです。</div>
+    <div class="kv mt etc-info"><span class="k">データ</span><span class="v">${esc(transitInfoLabel())}</span></div>
+    <div class="row mt"><button class="btn sub" onclick="transitRefresh()">データを更新</button><button class="btn sub" onclick="transitManagePresets()">プリセット管理</button></div>
+    <div class="hint mt">${esc((transitDataObj() && transitDataObj().note) || 'モノレールは公式の運賃表、バスの停留所・系統は沖縄県のオープンデータ(GTFS)から作成しています。')}</div>
   </div>
   <div class="card">
     <h2>記録の初期値 <span class="tag">家計簿ごと</span></h2>
