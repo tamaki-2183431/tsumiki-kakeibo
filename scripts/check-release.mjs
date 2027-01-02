@@ -88,6 +88,20 @@ if (!exists(indexHtml)) {
       `index.html is only ${Buffer.byteLength(html, 'utf8')} bytes — check the release payload.`,
     );
   }
+
+  // 2b) app-version must be a real release timestamp (YYYY.MM.DD-HH:MM).
+  //     A source placeholder like __APP_VERSION__ must be stamped before release;
+  //     the app shows "開発版" and its update check stops working if it is left in.
+  const verMatch =
+    html.match(/<meta[^>]*name=["']app-version["'][^>]*content=["']([^"']*)["'][^>]*>/i) ||
+    html.match(/<meta[^>]*content=["']([^"']*)["'][^>]*name=["']app-version["'][^>]*>/i);
+  if (!verMatch) {
+    errors.push('index.html: <meta name="app-version"> not found.');
+  } else if (!/^\d{4}\.\d{2}\.\d{2}-\d{2}:\d{2}$/.test(verMatch[1])) {
+    errors.push(
+      `index.html: app-version "${verMatch[1]}" is not a release version (YYYY.MM.DD-HH:MM) — stamp it before release (e.g. a leftover __APP_VERSION__ placeholder).`,
+    );
+  }
 }
 
 // 3) Any other HTML at repo root must not be a tamago-friends page.

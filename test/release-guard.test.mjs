@@ -22,7 +22,7 @@ function makeValidRepo() {
   );
   fs.writeFileSync(
     path.join(dir, 'index.html'),
-    `<!doctype html><html><head><title>つみき家計簿</title></head><body>${'x'.repeat(
+    `<!doctype html><html><head><title>つみき家計簿</title><meta name="app-version" content="2027.01.02-10:16"></head><body>${'x'.repeat(
       100001,
     )}</body></html>`,
   );
@@ -92,7 +92,7 @@ test('guard fails when index.html is the tamago-friends page', () => {
   const dir = makeValidRepo();
   fs.writeFileSync(
     path.join(dir, 'index.html'),
-    `<!doctype html><html><head><title>たまごフレンズ</title></head><body>${'x'.repeat(
+    `<!doctype html><html><head><title>たまごフレンズ</title><meta name="app-version" content="2027.01.02-10:16"></head><body>${'x'.repeat(
       100001,
     )}</body></html>`,
   );
@@ -124,5 +124,29 @@ test('guard fails when a root JSON file is invalid', () => {
   const res = runGuard(dir);
   assert.equal(res.status, 1);
   assert.match(res.stderr, /transit-okinawa\.json is not valid JSON/);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('guard fails when app-version is left as a placeholder', () => {
+  const dir = makeValidRepo();
+  const html = fs
+    .readFileSync(path.join(dir, 'index.html'), 'utf8')
+    .replace('2027.01.02-10:16', '__APP_VERSION__');
+  fs.writeFileSync(path.join(dir, 'index.html'), html);
+  const res = runGuard(dir);
+  assert.equal(res.status, 1);
+  assert.match(res.stderr, /app-version "__APP_VERSION__"/);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('guard fails when app-version meta is missing', () => {
+  const dir = makeValidRepo();
+  const html = fs
+    .readFileSync(path.join(dir, 'index.html'), 'utf8')
+    .replace(/<meta name="app-version" content="[^"]*">/, '');
+  fs.writeFileSync(path.join(dir, 'index.html'), html);
+  const res = runGuard(dir);
+  assert.equal(res.status, 1);
+  assert.match(res.stderr, /<meta name="app-version"> not found/);
   fs.rmSync(dir, { recursive: true, force: true });
 });
